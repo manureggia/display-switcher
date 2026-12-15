@@ -1,3 +1,4 @@
 target/
 node_modules/
 *.log
+app/src-tauri/gen/
