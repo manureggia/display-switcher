@@ -2,3 +2,18 @@ target/
 node_modules/
 *.log
 app/src-tauri/gen/
+
+# local copies of third-party reference pages (see docs/README.md for the links)
+docs/displaymagician/
+docs/microsoft/
+docs/rust-crates/
+docs/tauri/
+
+# updater signing keys must never be committed
+*.key
+*.key.pub
+.tauri/
+
+# editor / tooling
+.claude/settings.local.json
+*.bundle

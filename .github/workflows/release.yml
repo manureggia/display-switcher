@@ -1,0 +1,53 @@
+name: Release
+
+# Runs when you push a tag like v0.2.0. It builds the signed Windows installer
+# and creates a DRAFT GitHub release with the installer and latest.json (the
+# file the in-app updater reads). Publish the draft to roll it out.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match the app version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_v=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          conf_v=$(grep -m1 '"version"' app/src-tauri/tauri.conf.json | sed 's/.*: *"\(.*\)".*/\1/')
+          echo "tag=$tag Cargo.toml=$cargo_v tauri.conf.json=$conf_v"
+          [ "$tag" = "$cargo_v" ] && [ "$tag" = "$conf_v" ] || { echo "::error::Tag, Cargo.toml and tauri.conf.json versions differ"; exit 1; }
+
+      - name: Updater key must be configured
+        shell: bash
+        run: |
+          grep -q '"pubkey": ""' app/src-tauri/tauri.conf.json && { echo "::error::Set plugins.updater.pubkey in tauri.conf.json"; exit 1; }
+          grep -q 'OWNER/REPO' app/src-tauri/tauri.conf.json && { echo "::error::Replace OWNER/REPO in tauri.conf.json"; exit 1; }
+          exit 0
+
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tauriScript: cargo tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: "Display Switcher ${{ github.ref_name }}"
+          releaseBody: "See CHANGELOG.md for what changed. Run the .exe installer (no administrator rights needed); existing installations can update from Settings."
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true

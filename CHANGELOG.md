@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - Unreleased
+
+First public version.
+
+### Added
+- Display profiles: capture the current layout, or pick monitors, resolution,
+  refresh rate and arrangement in the editor.
+- Optional default playback / recording device per profile, applied as soon as
+  Windows lists a late device (e.g. a TV that just turned on).
+- Tray menu, global keyboard shortcuts, Windows notifications, start with Windows.
+- Italian and English interface (follows the Windows display language).
+- In-app updates (manual check, or automatic check and install).
+- `ds` command line.
