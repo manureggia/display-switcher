@@ -26,8 +26,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
-      "endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY3MEM5QkI4N0FENTEyQkEKUldTNkV0VjZ1SnNNOTE4d3NlYU15MVVQU3N1Z0M5UUk5YVZ0Y3RBSHFKRnZKeFJSYy9tcHcxSm0K",
+      "endpoints": ["https://github.com/manureggia/display-switcher/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }
