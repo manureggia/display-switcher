@@ -294,3 +294,17 @@ $("autostart").addEventListener("change", (e) => {
 });
 
 refresh();
+
+/* app settings */
+let settings = { show_on_launch: true, notifications: true };
+invoke("get_settings").then((s) => {
+  settings = s;
+  $("show-on-launch").checked = s.show_on_launch;
+  $("notifications").checked = s.notifications;
+});
+function saveSettings() {
+  settings = { show_on_launch: $("show-on-launch").checked, notifications: $("notifications").checked };
+  guarded(() => invoke("set_settings", { settings }));
+}
+$("show-on-launch").addEventListener("change", saveSettings);
+$("notifications").addEventListener("change", saveSettings);

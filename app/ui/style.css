@@ -37,3 +37,4 @@ legend { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spac
 .warn { color:var(--err); }
 #ed-hotkey { cursor:pointer; }
 [hidden] { display:none !important; }
+.settings { display:flex; gap:18px; flex-wrap:wrap; padding:8px 20px; border-bottom:1px solid var(--bd); font-size:13px; }

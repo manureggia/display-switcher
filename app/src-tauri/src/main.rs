@@ -5,7 +5,7 @@ use ds_core::{
     DisplayBackend, MonitorSummary, Profile, ProfileStore, Service,
 };
 use ds_platform_windows::{WindowsAudio, WindowsDisplay};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -116,6 +116,58 @@ fn rename_profile(app: AppHandle, old: String, new: String) -> Result<(), String
 #[tauri::command]
 fn apply_profile(app: AppHandle, name: String) -> Result<String, String> {
     apply_named(&app, &name)
+}
+
+/// Passed by the Windows login entry so the app can tell it was not launched
+/// by the user.
+const AUTOSTART_ARG: &str = "--autostart";
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Settings {
+    /// Open the window when the exe is launched by the user.
+    #[serde(default = "yes")]
+    show_on_launch: bool,
+    /// Show Windows notifications for applied profiles and audio events.
+    #[serde(default = "yes")]
+    notifications: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            show_on_launch: true,
+            notifications: true,
+        }
+    }
+}
+
+fn settings_path() -> std::path::PathBuf {
+    default_store_path().with_file_name("settings.json")
+}
+
+fn load_settings() -> Settings {
+    std::fs::read_to_string(settings_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_settings() -> Settings {
+    load_settings()
+}
+
+#[tauri::command]
+fn set_settings(settings: Settings) -> Result<(), String> {
+    let path = settings_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(s)?;
+    }
+    std::fs::write(path, serde_json::to_string_pretty(&settings).map_err(s)?).map_err(s)
 }
 
 #[tauri::command]
@@ -283,7 +335,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![AUTOSTART_ARG]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
@@ -297,7 +349,9 @@ fn main() {
             rename_profile,
             apply_profile,
             get_autostart,
-            set_autostart
+            set_autostart,
+            get_settings,
+            set_settings
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -329,8 +383,17 @@ fn main() {
             for e in register_hotkeys(&handle) {
                 eprintln!("{e}");
             }
-            // First run without profiles: open the manager right away.
-            if store().load().map(|p| p.is_empty()).unwrap_or(true) {
+            // Re-write the autostart entry so it carries AUTOSTART_ARG even
+            // if it was created by an older version without it.
+            if handle.autolaunch().is_enabled().unwrap_or(false) {
+                let _ = handle.autolaunch().enable();
+            }
+            // Started by Windows at login: stay in the tray. Started by the
+            // user: open the window (unless turned off), and always on the
+            // very first run without profiles.
+            let autostarted = std::env::args().any(|a| a == AUTOSTART_ARG);
+            let first_run = store().load().map(|p| p.is_empty()).unwrap_or(true);
+            if !autostarted && (load_settings().show_on_launch || first_run) {
                 show_window(&handle);
             }
             Ok(())
