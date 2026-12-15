@@ -1,1 +1,15 @@
 //! Platform-independent core: profiles, storage and backend traits.
+
+pub mod backend;
+pub mod error;
+pub mod model;
+pub mod service;
+pub mod store;
+
+pub use backend::{AudioBackend, DisplayBackend};
+pub use error::{Error, Result};
+pub use model::{
+    AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, DisplaySnapshot, MonitorSummary, Profile,
+};
+pub use service::{ApplyReport, Service};
+pub use store::ProfileStore;
