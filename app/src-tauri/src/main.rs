@@ -2,7 +2,7 @@
 
 use ds_core::{
     default_store_path, AudioBackend, AudioDevice, AudioKind, AudioSettings, AvailableMonitor,
-    DisplayBackend, MonitorSummary, Profile, ProfileStore, Service,
+    DisplayBackend, MonitorModes, MonitorSummary, Profile, ProfileStore, Service,
 };
 use ds_platform_windows::{WindowsAudio, WindowsDisplay};
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,41 @@ struct Status {
     available: Vec<AvailableMonitor>,
     playback: Vec<AudioDevice>,
     recording: Vec<AudioDevice>,
+    /// Supported modes of every monitor seen active so far (cached, because a
+    /// monitor's modes can only be read while it is on).
+    modes: Vec<MonitorModes>,
+}
+
+fn modes_cache_path() -> std::path::PathBuf {
+    default_store_path().with_file_name("modes.json")
+}
+
+/// Merge the modes of the monitors that are active now into the cache.
+fn update_modes_cache(fresh: Vec<MonitorModes>) -> Vec<MonitorModes> {
+    let mut all: Vec<MonitorModes> = std::fs::read_to_string(modes_cache_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let mut changed = false;
+    for f in fresh {
+        match all.iter_mut().find(|m| m.id == f.id) {
+            Some(slot) if *slot != f => {
+                *slot = f;
+                changed = true;
+            }
+            Some(_) => {}
+            None => {
+                all.push(f);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        if let Ok(text) = serde_json::to_string(&all) {
+            let _ = std::fs::write(modes_cache_path(), text);
+        }
+    }
+    all
 }
 
 #[tauri::command]
@@ -46,6 +81,7 @@ fn status() -> Result<Status, String> {
     let svc = service();
     Ok(Status {
         monitors: svc.display.monitors().map_err(s)?,
+        modes: update_modes_cache(svc.display.monitor_modes().map_err(s)?),
         available: svc.display.available_monitors().map_err(s)?,
         playback: svc.audio.devices(AudioKind::Playback).map_err(s)?,
         recording: svc.audio.devices(AudioKind::Recording).map_err(s)?,
@@ -63,6 +99,27 @@ fn save_profile(app: AppHandle, name: String, with_audio: bool) -> Result<(), St
     store().upsert(p).map_err(s)?;
     refresh_tray(&app);
     Ok(())
+}
+
+/// Replace a profile's display part with the layout that is active right now
+/// (exact resolution, refresh rate and arrangement). Audio, shortcut and name
+/// are kept. Use after fixing things in the Windows display settings.
+#[tauri::command]
+fn recapture_profile(name: String) -> Result<(), String> {
+    let st = store();
+    let mut p = st.get(&name).map_err(s)?;
+    p.display = Some(service().display.capture().map_err(s)?);
+    p.selection = None;
+    st.upsert(p).map_err(s)
+}
+
+#[tauri::command]
+fn open_display_settings() -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg("ms-settings:display")
+        .spawn()
+        .map(|_| ())
+        .map_err(s)
 }
 
 /// Create or update a profile from the editor. `old_name` is the name it had
@@ -413,6 +470,8 @@ fn main() {
             list_profiles,
             save_profile,
             save_edited,
+            recapture_profile,
+            open_display_settings,
             refresh_hotkeys,
             set_profile_audio,
             delete_profile,

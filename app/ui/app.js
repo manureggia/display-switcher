@@ -41,13 +41,20 @@ function profileCard(p, i) {
     ? `${p.audio.playback ? esc(p.audio.playback.name) : "playback unchanged"}${p.audio.recording ? " / " + esc(p.audio.recording.name) : ""}`
     : "not managed";
   const kind = p.selection ? "chosen monitors" : p.display ? "saved layout" : "no display change";
-  const names = (p.selection ? p.selection.monitors : p.display ? p.display.monitors : []).map((m) => esc(m.name)).join(", ");
+  const names = (p.selection ? p.selection.monitors : p.display ? p.display.monitors : [])
+    .map((m) => {
+      // chosen monitors show their chosen mode; captured ones the saved size
+      const d = p.selection ? m.mode && modeLabel(m.mode) : m.width ? `${m.width}×${m.height} @${m.refresh_hz}Hz` : "";
+      return esc(m.name) + (d ? ` ${d}` : "");
+    })
+    .join(", ");
   return `<div class="profile" data-i="${i}">
     <div class="row">
       <strong class="grow">${esc(p.name)}</strong>
       ${p.hotkey ? `<span class="badge">${esc(p.hotkey)}</span>` : ""}
       <button class="primary act-apply">Apply</button>
       <button class="act-edit">Edit</button>
+      <button class="act-recapture" title="Replace this profile's displays with what is on right now">Update from current</button>
       <button class="danger act-delete">Delete</button>
     </div>
     <div class="meta">Displays (${kind}): <b>${names || "—"}</b></div>
@@ -74,7 +81,7 @@ async function refresh() {
 
 function openEditor(p) {
   const sel = {};
-  if (p && p.selection) p.selection.monitors.forEach((m) => (sel[m.id] = { name: m.name, primary: m.primary }));
+  if (p && p.selection) p.selection.monitors.forEach((m) => (sel[m.id] = { name: m.name, primary: m.primary, mode: m.mode || null }));
   else if (!p) status.monitors.length; // new profile starts empty
   ed = {
     orig: p ? p.name : null,
@@ -92,6 +99,21 @@ function openEditor(p) {
   $("list-view").hidden = true;
   $("editor").hidden = false;
   renderEditor();
+}
+
+const modeKey = (d) => `${d.width}x${d.height}@${d.refresh_hz}`;
+const modeLabel = (d) => `${d.width}×${d.height} @${d.refresh_hz}Hz`;
+
+/* Resolution / refresh dropdown. Only modes seen while the monitor was on are
+   known; a monitor never seen active offers "Auto" only. */
+function modeSelect(id, chosen) {
+  const known = (status.modes.find((m) => m.id === id) || { modes: [] }).modes;
+  const list = chosen && !known.some((d) => modeKey(d) === modeKey(chosen)) ? [chosen, ...known] : known;
+  const opts = list
+    .map((d) => `<option value="${modeKey(d)}" ${chosen && modeKey(chosen) === modeKey(d) ? "selected" : ""}>${modeLabel(d)}</option>`)
+    .join("");
+  const hint = known.length ? "" : ' title="Modes can only be listed while the monitor is on. Switch to it once, then press Rescan."';
+  return `<select class="mon-mode"${hint}><option value="">Auto (Windows picks)</option>${opts}</select>`;
 }
 
 function renderEditor() {
@@ -114,6 +136,7 @@ function renderEditor() {
               <label class="check grow"><input type="checkbox" class="mon-on" ${on ? "checked" : ""}> <b>${esc(m.name)}</b>
                 ${m.connected ? (m.active ? '<span class="badge">on now</span>' : '<span class="badge">connected</span>') : '<span class="badge warn">not connected</span>'}</label>
               <label class="check"><input type="radio" name="primary" class="mon-primary" ${on && ed.sel[m.id].primary ? "checked" : ""} ${on ? "" : "disabled"}> Primary</label>
+              ${on ? modeSelect(m.id, ed.sel[m.id].mode) : ""}
             </div>`;
           })
           .join("") || '<div class="empty">No monitors found.</div>';
@@ -170,8 +193,17 @@ $("ed-monitors").addEventListener("change", (e) => {
   if (!row) return;
   const id = row.dataset.id;
   if (e.target.classList.contains("mon-on")) {
-    if (e.target.checked) ed.sel[id] = { name: row.dataset.name, primary: false };
+    if (e.target.checked) ed.sel[id] = { name: row.dataset.name, primary: false, mode: null };
     else delete ed.sel[id];
+  } else if (e.target.classList.contains("mon-mode")) {
+    const v = e.target.value;
+    if (!v) ed.sel[id].mode = null;
+    else {
+      const [size, hz] = v.split("@");
+      const [width, height] = size.split("x").map(Number);
+      ed.sel[id].mode = { width, height, refresh_hz: Number(hz) };
+    }
+    return; // no need to re-render
   } else if (e.target.classList.contains("mon-primary")) {
     Object.values(ed.sel).forEach((m) => (m.primary = false));
     ed.sel[id].primary = true;
@@ -219,7 +251,7 @@ $("ed-save").addEventListener("click", async () => {
   let selection = null;
   let display = null;
   if (ed.mode === "select") {
-    const monitors = Object.entries(ed.sel).map(([id, m]) => ({ id, name: m.name, primary: m.primary }));
+    const monitors = Object.entries(ed.sel).map(([id, m]) => ({ id, name: m.name, primary: m.primary, mode: m.mode || null }));
     if (!monitors.length) return toast("Choose at least one monitor", "err");
     selection = { monitors };
   } else if (ed.mode === "keep") display = ed.display;
@@ -247,6 +279,7 @@ async function rescan() {
   toast(`Found ${st.playback.length} playback and ${st.recording.length} recording devices, ${st.available.length} monitors`, "ok");
 }
 $("btn-rescan").addEventListener("click", rescan);
+$("btn-winsettings").addEventListener("click", () => guarded(() => invoke("open_display_settings")));
 $("ed-rescan").addEventListener("click", rescan);
 
 $("btn-capture").addEventListener("click", async () => {
@@ -264,6 +297,13 @@ $("profiles").addEventListener("click", async (e) => {
   if (!card || e.target.tagName !== "BUTTON") return;
   const p = profiles[+card.dataset.i];
   if (e.target.classList.contains("act-edit")) openEditor(p);
+  else if (e.target.classList.contains("act-recapture")) {
+    const now = status.monitors.map((m) => `${m.name} ${m.width}×${m.height} @${m.refresh_hz}Hz`).join("\n");
+    if (confirm(`Replace the displays of “${p.name}” with the current setup?\n\n${now}\n\nAudio, shortcut and name stay as they are.`)) {
+      if ((await guarded(() => invoke("recapture_profile", { name: p.name }))) !== undefined) toast(`Updated “${p.name}” from the current setup`, "ok");
+      await refresh();
+    }
+  }
   else if (e.target.classList.contains("act-delete")) {
     if (confirm(`Delete profile “${p.name}”?`)) {
       await guarded(() => invoke("delete_profile", { name: p.name }));
