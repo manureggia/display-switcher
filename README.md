@@ -78,4 +78,4 @@ Issues and pull requests are welcome. Before sending a change run
 `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`.
 
 ## License
-[MIT](LICENSE) © 2026 manu
+[MIT](LICENSE) © 2026 manureggia

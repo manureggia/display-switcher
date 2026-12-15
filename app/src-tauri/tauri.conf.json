@@ -16,7 +16,7 @@
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
     "shortDescription": "Switch display layouts and default audio devices with one click",
-    "publisher": "manu",
+    "publisher": "manureggia",
     "license": "MIT",
     "licenseFile": "../../LICENSE",
     "windows": {
