@@ -88,6 +88,17 @@ impl ProfileStore {
     }
 }
 
+/// Default profiles file: `%APPDATA%\display-switcher\profiles.json` on
+/// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
+pub fn default_store_path() -> PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("display-switcher").join("profiles.json")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

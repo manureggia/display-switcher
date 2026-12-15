@@ -1,3 +1,142 @@
+use clap::{Parser, Subcommand};
+use ds_core::{default_store_path, AudioKind, ProfileStore, Result, Service};
+
+#[cfg(windows)]
+use ds_core::{AudioBackend, DisplayBackend};
+#[cfg(windows)]
+use ds_platform_windows::{WindowsAudio, WindowsDisplay};
+
+#[derive(Parser)]
+#[command(
+    name = "ds",
+    version,
+    about = "Switch display (and optionally audio) profiles"
+)]
+struct Cli {
+    /// Use a different profiles file
+    #[arg(long, global = true)]
+    store: Option<std::path::PathBuf>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Show current monitors and audio devices
+    Status,
+    /// List saved profiles
+    List,
+    /// Save the current setup as a profile
+    Save {
+        name: String,
+        /// Also store the current default audio devices
+        #[arg(long)]
+        audio: bool,
+    },
+    /// Apply a saved profile
+    Apply { name: String },
+    /// Delete a profile
+    Delete { name: String },
+    /// Rename a profile
+    Rename { old: String, new: String },
+}
+
+#[cfg(windows)]
+fn run(cli: Cli) -> Result<()> {
+    let store = ProfileStore::new(cli.store.unwrap_or_else(default_store_path));
+    let svc = Service::new(WindowsDisplay, WindowsAudio);
+    match cli.cmd {
+        Cmd::Status => {
+            println!("Monitors:");
+            for m in svc.display.monitors()? {
+                println!(
+                    "  {}{}  {}x{} @{}Hz  at ({},{})",
+                    m.name,
+                    if m.primary { " [primary]" } else { "" },
+                    m.width,
+                    m.height,
+                    m.refresh_hz,
+                    m.x,
+                    m.y
+                );
+            }
+            for (kind, label) in [
+                (AudioKind::Playback, "Playback"),
+                (AudioKind::Recording, "Recording"),
+            ] {
+                println!("{label} devices:");
+                for d in svc.audio.devices(kind)? {
+                    println!(
+                        "  {}{}  {}",
+                        d.name,
+                        if d.is_default { " [default]" } else { "" },
+                        d.id
+                    );
+                }
+            }
+        }
+        Cmd::List => {
+            let all = store.load()?;
+            if all.is_empty() {
+                println!("No profiles saved ({}).", store.path().display());
+            }
+            for p in all {
+                let mons: Vec<_> = p.display.monitors.iter().map(|m| m.name.as_str()).collect();
+                let audio = match &p.audio {
+                    Some(a) => a
+                        .playback
+                        .as_ref()
+                        .map(|d| d.name.clone())
+                        .unwrap_or_else(|| "-".into()),
+                    None => "(not managed)".into(),
+                };
+                println!(
+                    "{}: monitors [{}], audio: {}",
+                    p.name,
+                    mons.join(", "),
+                    audio
+                );
+            }
+        }
+        Cmd::Save { name, audio } => {
+            store.upsert(svc.capture(&name, audio)?)?;
+            println!(
+                "Saved profile '{name}'{}.",
+                if audio { " with audio" } else { "" }
+            );
+        }
+        Cmd::Apply { name } => {
+            let report = svc.apply(&store.get(&name)?)?;
+            println!("Applied '{name}'.");
+            for e in &report.audio_errors {
+                eprintln!("warning: {e}");
+            }
+            if !report.audio_errors.is_empty() {
+                std::process::exit(2);
+            }
+        }
+        Cmd::Delete { name } => {
+            store.remove(&name)?;
+            println!("Deleted '{name}'.");
+        }
+        Cmd::Rename { old, new } => {
+            store.rename(&old, &new)?;
+            println!("Renamed '{old}' to '{new}'.");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn run(_cli: Cli) -> Result<()> {
+    Err(ds_core::Error::Display(
+        "no backend for this platform yet".into(),
+    ))
+}
+
 fn main() {
-    println!("ds {}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
 }

@@ -12,4 +12,4 @@ pub use model::{
     AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, DisplaySnapshot, MonitorSummary, Profile,
 };
 pub use service::{ApplyReport, Service};
-pub use store::ProfileStore;
+pub use store::{default_store_path, ProfileStore};
