@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod display;
+pub mod selection;
 
 pub use audio::WindowsAudio;
 pub use display::WindowsDisplay;

@@ -59,7 +59,7 @@ fn from_hex<T: Copy>(s: &str) -> Result<Vec<T>> {
         .collect())
 }
 
-fn query(
+pub(crate) fn query(
     flags: QUERY_DISPLAY_CONFIG_FLAGS,
 ) -> Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>)> {
     // The configuration can change between the two calls: retry on
@@ -94,12 +94,12 @@ fn query(
     ))
 }
 
-fn wstr(buf: &[u16]) -> String {
+pub(crate) fn wstr(buf: &[u16]) -> String {
     let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..n])
 }
 
-fn adapter_path(luid: LUID) -> Option<String> {
+pub(crate) fn adapter_path(luid: LUID) -> Option<String> {
     let mut p = DISPLAYCONFIG_ADAPTER_NAME::default();
     p.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
     p.header.size = size_of::<DISPLAYCONFIG_ADAPTER_NAME>() as u32;
@@ -206,6 +206,14 @@ fn remap_luids(
 }
 
 impl DisplayBackend for WindowsDisplay {
+    fn available_monitors(&self) -> Result<Vec<ds_core::AvailableMonitor>> {
+        crate::selection::available_monitors()
+    }
+
+    fn apply_selection(&self, sel: &ds_core::DisplaySelection) -> Result<()> {
+        crate::selection::apply_selection(sel)
+    }
+
     fn monitors(&self) -> Result<Vec<MonitorSummary>> {
         let (paths, modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
         Ok(summarize(&paths, &modes))

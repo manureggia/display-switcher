@@ -46,8 +46,10 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
         };
         Ok(Profile {
             name: name.to_string(),
-            display: self.display.capture()?,
+            display: Some(self.display.capture()?),
+            selection: None,
             audio,
+            hotkey: None,
         })
     }
 
@@ -70,7 +72,13 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
     }
 
     pub fn apply(&self, profile: &Profile) -> Result<ApplyReport> {
-        self.display.apply(&profile.display)?;
+        // Selection (built in the editor) wins over a captured layout; a
+        // profile with neither is audio-only and leaves the displays alone.
+        if let Some(sel) = &profile.selection {
+            self.display.apply_selection(sel)?;
+        } else if let Some(snap) = &profile.display {
+            self.display.apply(snap)?;
+        }
         let mut report = ApplyReport::default();
         if let Some(audio) = &profile.audio {
             for (kind, dev) in [
@@ -113,7 +121,10 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AudioDevice, DisplaySnapshot, MonitorSummary};
+    use crate::model::{
+        AudioDevice, AvailableMonitor, DisplaySelection, DisplaySnapshot, MonitorSummary,
+        SelectedMonitor,
+    };
     use std::cell::{Cell, RefCell};
 
     struct MockDisplay {
@@ -123,6 +134,19 @@ mod tests {
     impl DisplayBackend for MockDisplay {
         fn monitors(&self) -> Result<Vec<MonitorSummary>> {
             Ok(vec![])
+        }
+        fn available_monitors(&self) -> Result<Vec<AvailableMonitor>> {
+            Ok(vec![])
+        }
+        fn apply_selection(&self, sel: &DisplaySelection) -> Result<()> {
+            if self.fail {
+                return Err(Error::Display("boom".into()));
+            }
+            let ids: Vec<_> = sel.monitors.iter().map(|m| m.id.clone()).collect();
+            self.applied
+                .borrow_mut()
+                .push(format!("sel:{}", ids.join(",")));
+            Ok(())
         }
         fn capture(&self) -> Result<DisplaySnapshot> {
             Ok(snap("current"))
@@ -194,9 +218,44 @@ mod tests {
     fn tv_profile(audio: Option<AudioSettings>) -> Profile {
         Profile {
             name: "tv".into(),
-            display: snap("tv"),
+            display: Some(snap("tv")),
+            selection: None,
             audio,
+            hotkey: None,
         }
+    }
+
+    #[test]
+    fn selection_wins_over_captured_layout() {
+        let s = svc(0, false);
+        let mut p = tv_profile(None);
+        p.selection = Some(DisplaySelection {
+            monitors: vec![SelectedMonitor {
+                id: "m1".into(),
+                name: "TV".into(),
+                primary: true,
+            }],
+        });
+        s.apply(&p).unwrap();
+        assert_eq!(*s.display.applied.borrow(), vec!["sel:m1".to_string()]);
+        assert_eq!(p.monitor_names(), vec!["TV".to_string()]);
+    }
+
+    #[test]
+    fn audio_only_profile_does_not_touch_displays() {
+        let s = svc(0, false);
+        let mut p = tv_profile(Some(tv_audio()));
+        p.display = None;
+        s.apply(&p).unwrap();
+        assert!(s.display.applied.borrow().is_empty());
+        assert_eq!(s.audio.set.borrow().len(), 1);
+    }
+
+    #[test]
+    fn old_profile_json_still_loads() {
+        let old = r#"{"name":"desk","display":{"platform":"windows-ccd","monitors":[],"data":{}},"audio":null}"#;
+        let p: Profile = serde_json::from_str(old).unwrap();
+        assert!(p.display.is_some() && p.selection.is_none() && p.hotkey.is_none());
     }
 
     fn tv_audio() -> AudioSettings {

@@ -1,9 +1,15 @@
 use crate::error::Result;
-use crate::model::{AudioDevice, AudioKind, DisplaySnapshot, MonitorSummary};
+use crate::model::{
+    AudioDevice, AudioKind, AvailableMonitor, DisplaySelection, DisplaySnapshot, MonitorSummary,
+};
 
 pub trait DisplayBackend {
     /// Currently active monitors.
     fn monitors(&self) -> Result<Vec<MonitorSummary>>;
+    /// Every connected monitor, active or not.
+    fn available_monitors(&self) -> Result<Vec<AvailableMonitor>>;
+    /// Turn on exactly the selected monitors (primary at 0,0), others off.
+    fn apply_selection(&self, selection: &DisplaySelection) -> Result<()>;
     /// Capture the current layout.
     fn capture(&self) -> Result<DisplaySnapshot>;
     /// Apply a previously captured layout.

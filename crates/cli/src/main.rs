@@ -37,6 +37,16 @@ enum Cmd {
     Apply { name: String },
     /// Delete a profile
     Delete { name: String },
+    /// List every connected monitor (active or not)
+    Monitors,
+    /// Create a profile from chosen monitors, without capturing the current
+    /// layout. The first --monitor is the primary one.
+    Create {
+        name: String,
+        /// Part of the monitor name (case-insensitive); repeatable
+        #[arg(long = "monitor", required = true)]
+        monitors: Vec<String>,
+    },
     /// Rename a profile
     Rename { old: String, new: String },
 }
@@ -81,7 +91,7 @@ fn run(cli: Cli) -> Result<()> {
                 println!("No profiles saved ({}).", store.path().display());
             }
             for p in all {
-                let mons: Vec<_> = p.display.monitors.iter().map(|m| m.name.as_str()).collect();
+                let mons = p.monitor_names();
                 let audio = match &p.audio {
                     Some(a) => a
                         .playback
@@ -114,6 +124,39 @@ fn run(cli: Cli) -> Result<()> {
             if !report.audio_errors.is_empty() {
                 std::process::exit(2);
             }
+        }
+        Cmd::Monitors => {
+            for m in svc.display.available_monitors()? {
+                println!(
+                    "{}{}  {}",
+                    m.name,
+                    if m.active { " [on]" } else { "" },
+                    m.id
+                );
+            }
+        }
+        Cmd::Create { name, monitors } => {
+            let avail = svc.display.available_monitors()?;
+            let mut selected = Vec::new();
+            for (i, q) in monitors.iter().enumerate() {
+                let q = q.to_lowercase();
+                let m = avail
+                    .iter()
+                    .find(|m| m.name.to_lowercase().contains(&q))
+                    .ok_or_else(|| {
+                        ds_core::Error::Display(format!("no connected monitor matches '{q}'"))
+                    })?;
+                selected.push(ds_core::SelectedMonitor {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    primary: i == 0,
+                });
+            }
+            let mut p = svc.capture(&name, false)?;
+            p.display = None;
+            p.selection = Some(ds_core::DisplaySelection { monitors: selected });
+            store.upsert(p)?;
+            println!("Created profile '{name}'.");
         }
         Cmd::Delete { name } => {
             store.remove(&name)?;

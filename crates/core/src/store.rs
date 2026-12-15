@@ -107,11 +107,13 @@ mod tests {
     fn profile(name: &str) -> Profile {
         Profile {
             name: name.into(),
-            display: DisplaySnapshot {
+            display: Some(DisplaySnapshot {
                 platform: "mock".into(),
                 monitors: vec![],
                 data: serde_json::json!({"k": 1}),
-            },
+            }),
+            selection: None,
+            hotkey: None,
             audio: Some(AudioSettings {
                 playback: Some(AudioDeviceRef {
                     id: "x".into(),

@@ -50,11 +50,58 @@ pub struct AudioSettings {
     pub recording: Option<AudioDeviceRef>,
 }
 
+/// A monitor that is physically connected (it may currently be inactive).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AvailableMonitor {
+    /// Stable id (Windows: adapter path + monitor device path).
+    pub id: String,
+    pub name: String,
+    /// Currently part of the desktop.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedMonitor {
+    pub id: String,
+    pub name: String,
+    /// Exactly one selected monitor should be primary (at 0,0).
+    #[serde(default)]
+    pub primary: bool,
+}
+
+/// "Only these monitors are on" — built in the app, no capture needed.
+/// Resolution and refresh rate are picked by Windows from its own database.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySelection {
+    pub monitors: Vec<SelectedMonitor>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
-    pub display: DisplaySnapshot,
+    /// Exact captured layout. Used when `selection` is absent.
+    #[serde(default)]
+    pub display: Option<DisplaySnapshot>,
+    /// Monitors chosen in the editor; takes precedence over `display`.
+    #[serde(default)]
+    pub selection: Option<DisplaySelection>,
     /// `None` = the profile does not touch audio at all.
     #[serde(default)]
     pub audio: Option<AudioSettings>,
+    /// Global shortcut, e.g. "Ctrl+Alt+1".
+    #[serde(default)]
+    pub hotkey: Option<String>,
+}
+
+impl Profile {
+    /// Names of the monitors this profile turns on (for listings).
+    pub fn monitor_names(&self) -> Vec<String> {
+        if let Some(sel) = &self.selection {
+            sel.monitors.iter().map(|m| m.name.clone()).collect()
+        } else if let Some(d) = &self.display {
+            d.monitors.iter().map(|m| m.name.clone()).collect()
+        } else {
+            Vec::new()
+        }
+    }
 }
