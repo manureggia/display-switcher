@@ -1,0 +1,8 @@
+[package]
+name = "ds-platform-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ds-core = { path = "../core" }
