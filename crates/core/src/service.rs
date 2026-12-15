@@ -287,11 +287,27 @@ mod tests {
                 name: "TV".into(),
                 primary: true,
                 mode: None,
+                position: None,
             }],
         });
         s.apply(&p).unwrap();
         assert_eq!(*s.display.applied.borrow(), vec!["sel:m1".to_string()]);
         assert_eq!(p.monitor_names(), vec!["TV".to_string()]);
+    }
+
+    #[test]
+    fn monitor_position_is_optional_and_round_trips() {
+        // Profiles written before positions existed still load.
+        let old: SelectedMonitor =
+            serde_json::from_str(r#"{"id":"m1","name":"TV","primary":true}"#).unwrap();
+        assert_eq!(old.position, None);
+        let m = SelectedMonitor {
+            position: Some(crate::Position { x: -1920, y: 136 }),
+            ..old
+        };
+        let back: SelectedMonitor =
+            serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back.position, Some(crate::Position { x: -1920, y: 136 }));
     }
 
     #[test]

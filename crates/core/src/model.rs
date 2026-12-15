@@ -7,6 +7,9 @@ pub struct MonitorSummary {
     pub width: u32,
     pub height: u32,
     pub refresh_hz: f32,
+    /// Stable monitor id (same as `AvailableMonitor::id`); empty in old snapshots.
+    #[serde(default)]
+    pub id: String,
     pub x: i32,
     pub y: i32,
     pub primary: bool,
@@ -77,6 +80,14 @@ pub struct MonitorModes {
     pub modes: Vec<DisplayMode>,
 }
 
+/// Top-left corner of a monitor on the virtual desktop. The primary monitor
+/// is at (0,0); the others are relative to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Position {
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectedMonitor {
     pub id: String,
@@ -87,6 +98,10 @@ pub struct SelectedMonitor {
     /// `None` = let Windows pick the mode.
     #[serde(default)]
     pub mode: Option<DisplayMode>,
+    /// Where the monitor sits on the desktop. `None` = let Windows arrange it.
+    /// Only used when every selected monitor has one.
+    #[serde(default)]
+    pub position: Option<Position>,
 }
 
 /// "Only these monitors are on" — built in the app, no capture needed.

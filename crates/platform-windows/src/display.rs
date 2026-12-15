@@ -155,6 +155,9 @@ fn summarize(
         };
         out.push(MonitorSummary {
             name: target_name(p),
+            id: crate::selection::target_id(p)
+                .map(|(id, _)| id)
+                .unwrap_or_default(),
             width: w,
             height: h,
             refresh_hz: (hz * 100.0).round() / 100.0,

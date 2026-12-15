@@ -133,7 +133,62 @@ pub fn apply_selection(sel: &DisplaySelection) -> Result<()> {
         crate::modes::apply_modes(sel)?;
         set_primary(&primary.id)?;
     }
+    // The saved arrangement goes last: it overrides what Windows picked, then
+    // the final pass re-checks the primary and any overlap.
+    if apply_positions(sel)? {
+        set_primary(&primary.id)?;
+    }
     Ok(())
+}
+
+/// Move every selected monitor to its saved position. Does nothing (returns
+/// `false`) unless all of them (but the primary) have one, so a half-specified layout never
+/// produces a surprise. Positions are relative to the primary monitor.
+fn apply_positions(sel: &DisplaySelection) -> Result<bool> {
+    // The primary monitor is the origin, so it needs no saved position.
+    if sel.monitors.len() < 2
+        || sel
+            .monitors
+            .iter()
+            .any(|m| m.position.is_none() && !m.primary)
+    {
+        return Ok(false);
+    }
+    let (mut paths, mut modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
+    let mut moved = false;
+    for m in &sel.monitors {
+        let pos = m.position.unwrap_or(ds_core::Position { x: 0, y: 0 });
+        let idx = paths
+            .iter()
+            .find(|p| target_id(p).map(|(id, _)| id).as_deref() == Some(m.id.as_str()))
+            .map(|p| unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize);
+        let Some(mode) = idx.and_then(|i| modes.get_mut(i)) else {
+            continue;
+        };
+        if mode.infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE {
+            continue;
+        }
+        unsafe {
+            let at = &mut mode.Anonymous.sourceMode.position;
+            if at.x != pos.x || at.y != pos.y {
+                (at.x, at.y) = (pos.x, pos.y);
+                moved = true;
+            }
+        }
+    }
+    if !moved {
+        return Ok(false);
+    }
+    let flags =
+        SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_APPLY | SDC_SAVE_TO_DATABASE;
+    let r = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags) };
+    paths.clear();
+    if r != 0 {
+        return Err(Error::Display(format!(
+            "could not restore the saved monitor arrangement (code {r})"
+        )));
+    }
+    Ok(true)
 }
 
 /// Shift every source so that the monitor `primary_id` ends up at (0,0).

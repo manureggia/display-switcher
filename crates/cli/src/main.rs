@@ -51,7 +51,9 @@ enum Cmd {
     /// layout. The first --monitor is the primary one.
     Create {
         name: String,
-        /// Part of the monitor name (case-insensitive); repeatable
+        /// Part of the monitor name (case-insensitive); repeatable.
+        /// Optional suffixes: `=WIDTHxHEIGHT@HZ` and `+X,Y` (position relative
+        /// to the primary monitor, e.g. "PHL=1920x1080@75+-1920,136")
         #[arg(long = "monitor", required = true)]
         monitors: Vec<String>,
     },
@@ -170,7 +172,11 @@ fn run(cli: Cli) -> Result<()> {
             let avail = svc.display.available_monitors()?;
             let mut selected = Vec::new();
             for (i, q) in monitors.iter().enumerate() {
-                // "name" or "name=WIDTHxHEIGHT@HZ"
+                // "name", "name=WIDTHxHEIGHT@HZ", optionally followed by "+X,Y"
+                let (q, position) = match q.rsplit_once('+') {
+                    Some((rest, xy)) => (rest.to_string(), Some(parse_position(xy)?)),
+                    None => (q.clone(), None),
+                };
                 let (q, mode) = match q.split_once('=') {
                     Some((n, m)) => (n.to_lowercase(), Some(parse_mode(m)?)),
                     None => (q.to_lowercase(), None),
@@ -186,6 +192,7 @@ fn run(cli: Cli) -> Result<()> {
                     name: m.name.clone(),
                     primary: i == 0,
                     mode,
+                    position,
                 });
             }
             let mut p = svc.capture(&name, false)?;
@@ -228,5 +235,14 @@ fn parse_mode(s: &str) -> Result<ds_core::DisplayMode> {
         width: w.trim().parse().map_err(|_| bad())?,
         height: h.trim().parse().map_err(|_| bad())?,
         refresh_hz: hz.trim().parse().map_err(|_| bad())?,
+    })
+}
+
+fn parse_position(s: &str) -> Result<ds_core::Position> {
+    let bad = || ds_core::Error::Display(format!("invalid position '{s}', expected X,Y"));
+    let (x, y) = s.split_once(',').ok_or_else(bad)?;
+    Ok(ds_core::Position {
+        x: x.trim().parse().map_err(|_| bad())?,
+        y: y.trim().parse().map_err(|_| bad())?,
     })
 }
