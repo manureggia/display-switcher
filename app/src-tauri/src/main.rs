@@ -7,6 +7,7 @@ use ds_core::{
 use ds_platform_windows::{WindowsAudio, WindowsDisplay};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -31,6 +32,47 @@ fn store() -> ProfileStore {
 
 fn s<E: ToString>(e: E) -> String {
     e.to_string()
+}
+
+/// The app's own texts exist in Italian and English; Windows' display
+/// language picks one. Technical errors from the backends stay English.
+fn italian() -> bool {
+    static IT: OnceLock<bool> = OnceLock::new();
+    *IT.get_or_init(|| ds_platform_windows::ui_language() == "it")
+}
+
+fn t(en: &'static str, it: &'static str) -> &'static str {
+    if italian() {
+        it
+    } else {
+        en
+    }
+}
+
+/// Same, for texts with values: build both variants, keep one.
+fn tr(en: String, it: String) -> String {
+    if italian() {
+        it
+    } else {
+        en
+    }
+}
+
+#[tauri::command]
+fn get_lang() -> &'static str {
+    if italian() {
+        "it"
+    } else {
+        "en"
+    }
+}
+
+/// Result of applying a profile, shown in the window. `warning` marks
+/// partial success (e.g. an audio problem) or failure.
+#[derive(Serialize, Clone)]
+struct Outcome {
+    message: String,
+    warning: bool,
 }
 
 #[derive(Serialize)]
@@ -135,7 +177,10 @@ fn save_edited(
     let st = store();
     if let Some(old) = old_name.filter(|o| !o.eq_ignore_ascii_case(&profile.name)) {
         if st.get(&profile.name).is_ok() {
-            return Err(format!("a profile named '{}' already exists", profile.name));
+            return Err(tr(
+                format!("a profile named '{}' already exists", profile.name),
+                format!("esiste già un profilo chiamato '{}'", profile.name),
+            ));
         }
         st.remove(&old).map_err(s)?;
     }
@@ -173,7 +218,7 @@ fn rename_profile(app: AppHandle, old: String, new: String) -> Result<(), String
 /// Windows does not list yet are not an error: a background watcher switches
 /// to them as soon as they appear.
 #[tauri::command]
-fn apply_profile(app: AppHandle, name: String) -> Result<String, String> {
+fn apply_profile(app: AppHandle, name: String) -> Result<Outcome, String> {
     apply_named(&app, &name)
 }
 
@@ -247,7 +292,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&MenuItem::with_id(
             app,
             "none",
-            "No profiles yet",
+            t("No profiles yet", "Nessun profilo"),
             false,
             None::<&str>,
         )?)?;
@@ -265,11 +310,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&MenuItem::with_id(
         app,
         "open",
-        "Manage profiles…",
+        t("Manage profiles…", "Gestisci profili…"),
         true,
         None::<&str>,
     )?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        t("Quit", "Esci"),
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
@@ -294,19 +345,32 @@ fn apply_in_background(app: &AppHandle, name: String) {
     let app = app.clone();
     std::thread::spawn(move || {
         let outcome = apply_named(&app, &name).unwrap_or_else(|e| {
-            notify(&format!("Could not apply \"{name}\""), &e, "");
-            format!("Could not apply \"{name}\": {e}")
+            notify(
+                &tr(
+                    format!("Could not apply \"{name}\""),
+                    format!("Impossibile applicare “{name}”"),
+                ),
+                &e,
+                "",
+            );
+            Outcome {
+                message: tr(
+                    format!("Could not apply \"{name}\": {e}"),
+                    format!("Impossibile applicare “{name}”: {e}"),
+                ),
+                warning: true,
+            }
         });
         report(&app, outcome);
     });
 }
 
 /// Tray tooltip + `applied` event for the window.
-fn report(app: &AppHandle, msg: String) {
+fn report(app: &AppHandle, outcome: Outcome) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(Some(format!("Display Switcher — {msg}")));
+        let _ = tray.set_tooltip(Some(format!("Display Switcher — {}", outcome.message)));
     }
-    let _ = app.emit("applied", msg);
+    let _ = app.emit("applied", outcome);
 }
 
 /// Bumped on every apply so an older audio watcher stops when a newer
@@ -340,13 +404,16 @@ fn describe_monitors() -> String {
         .join(" · ")
 }
 
-fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
+fn apply_named(app: &AppHandle, name: &str) -> Result<Outcome, String> {
     let gen = APPLY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let profile = store().get(name).map_err(s)?;
     let r = service().apply(&profile).map_err(s)?;
-    let mut msg = format!("Applied \"{name}\"");
+    let mut msg = tr(format!("Applied \"{name}\""), format!("Applicato “{name}”"));
+    let mut warning = false;
     if !r.audio_errors.is_empty() {
-        msg += &format!(", but: {}", r.audio_errors.join("; "));
+        warning = true;
+        let e = r.audio_errors.join("; ");
+        msg += &tr(format!(", but: {e}"), format!(", ma: {e}"));
     }
     let monitors = if profile.selection.is_some() || profile.display.is_some() {
         describe_monitors()
@@ -359,15 +426,25 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
         r.audio_errors.is_empty(),
     ) {
         (None, ..) => String::new(),
-        (Some(_), _, false) => format!("Audio problem: {}", r.audio_errors.join("; ")),
-        (Some(_), false, true) => format!(
-            "Waiting for audio: {}",
-            r.pending
+        (Some(_), _, false) => {
+            let e = r.audio_errors.join("; ");
+            tr(
+                format!("Audio problem: {e}"),
+                format!("Problema audio: {e}"),
+            )
+        }
+        (Some(_), false, true) => {
+            let names = r
+                .pending
                 .iter()
                 .map(|p| p.device.name.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        ),
+                .join(", ");
+            tr(
+                format!("Waiting for audio: {names}"),
+                format!("In attesa dell'audio: {names}"),
+            )
+        }
         (Some(a), true, true) => a
             .playback
             .as_ref()
@@ -375,15 +452,19 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
             .unwrap_or_default(),
     };
     notify(
-        &format!("Profile \"{name}\" applied"),
+        &tr(
+            format!("Profile \"{name}\" applied"),
+            format!("Profilo “{name}” applicato"),
+        ),
         &monitors,
         &audio_line,
     );
     if !r.pending.is_empty() {
         let names: Vec<_> = r.pending.iter().map(|p| p.device.name.clone()).collect();
-        msg += &format!(
-            ". Waiting for audio device {} — it will be selected as soon as Windows lists it",
-            names.join(", ")
+        let list = names.join(", ");
+        msg += &tr(
+            format!(". Waiting for audio device {list} — it will be selected as soon as Windows lists it"),
+            format!(". In attesa del dispositivo audio {list} — sarà selezionato appena Windows lo vede"),
         );
         let app = app.clone();
         let name = name.to_string();
@@ -396,34 +477,50 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
                 &mut |p| {
                     report(
                         &app,
-                        format!("Audio switched to \"{}\" ({name})", p.device.name),
+                        Outcome {
+                            message: tr(
+                                format!("Audio switched to \"{}\" ({name})", p.device.name),
+                                format!("Audio passato a “{}” ({name})", p.device.name),
+                            ),
+                            warning: false,
+                        },
                     );
                     notify(
-                        "Audio switched",
+                        t("Audio switched", "Audio cambiato"),
                         &p.device.name,
-                        &format!("Profile \"{name}\""),
+                        &tr(format!("Profile \"{name}\""), format!("Profilo “{name}”")),
                     );
                 },
             );
             // Not reported when superseded by a newer apply.
             if !left.is_empty() && APPLY_GEN.load(Ordering::SeqCst) == gen {
                 let names: Vec<_> = left.iter().map(|p| p.device.name.clone()).collect();
+                let list = names.join(", ");
                 notify(
-                    "Audio device not found",
-                    &names.join(", "),
-                    &format!("Gave up waiting (profile \"{name}\")"),
+                    t("Audio device not found", "Dispositivo audio non trovato"),
+                    &list,
+                    &tr(
+                        format!("Gave up waiting (profile \"{name}\")"),
+                        format!("Attesa interrotta (profilo “{name}”)"),
+                    ),
                 );
                 report(
                     &app,
-                    format!(
-                        "Gave up waiting for audio device {} ({name})",
-                        names.join(", ")
-                    ),
+                    Outcome {
+                        message: tr(
+                            format!("Gave up waiting for audio device {list} ({name})"),
+                            format!("Attesa interrotta per il dispositivo audio {list} ({name})"),
+                        ),
+                        warning: true,
+                    },
                 );
             }
         });
     }
-    Ok(msg)
+    Ok(Outcome {
+        message: msg,
+        warning,
+    })
 }
 
 /// (Re)register every profile's global shortcut. Returns one message per
@@ -444,7 +541,10 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
             }
         });
         if let Err(e) = res {
-            errors.push(format!("{}: shortcut \"{hk}\" unavailable ({e})", p.name));
+            errors.push(tr(
+                format!("{}: shortcut \"{hk}\" unavailable ({e})", p.name),
+                format!("{}: scorciatoia \"{hk}\" non disponibile ({e})", p.name),
+            ));
         }
     }
     errors
@@ -467,6 +567,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             status,
+            get_lang,
             list_profiles,
             save_profile,
             save_edited,

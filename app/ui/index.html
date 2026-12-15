@@ -9,14 +9,14 @@
 <header class="top">
   <div class="brand"><span class="logo"></span>Display Switcher</div>
   <div id="toast" role="status"></div>
-  <button id="btn-capture" class="btn" title="Save what is on right now as a new profile"><i data-icon="camera"></i>Save current</button>
-  <button id="btn-new" class="btn primary"><i data-icon="plus"></i>New profile</button>
+  <button id="btn-capture" class="btn" data-i18n-title="captureTip" title="Save what is on right now as a new profile"><i data-icon="camera"></i><span data-i18n="capture">Save current</span></button>
+  <button id="btn-new" class="btn primary"><i data-icon="plus"></i><span data-i18n="newProfile">New profile</span></button>
   <div class="pop-wrap">
-    <button id="btn-gear" class="icon" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+    <button id="btn-gear" class="icon" data-i18n-title="settings" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
     <div id="settings-pop" class="popover right" hidden>
-      <label class="switch"><input type="checkbox" id="autostart"><span>Start with Windows <small>in the tray</small></span></label>
-      <label class="switch"><input type="checkbox" id="show-on-launch"><span>Open this window when I start the app</span></label>
-      <label class="switch"><input type="checkbox" id="notifications"><span>Show notifications</span></label>
+      <label class="switch"><input type="checkbox" id="autostart"><span><span data-i18n="startWithWindows">Start with Windows</span> <small data-i18n="inTheTray">in the tray</small></span></label>
+      <label class="switch"><input type="checkbox" id="show-on-launch"><span data-i18n="openOnLaunch">Open this window when I start the app</span></label>
+      <label class="switch"><input type="checkbox" id="notifications"><span data-i18n="notifications">Show notifications</span></label>
     </div>
   </div>
 </header>
@@ -26,48 +26,52 @@
     <div id="profiles"></div>
   </section>
   <aside class="now card">
-    <div class="row"><h2 class="grow">Right now</h2>
-      <button id="btn-rescan" class="icon" title="Rescan monitors and audio devices" aria-label="Rescan"><i data-icon="refresh"></i></button>
+    <div class="row"><h2 class="grow" data-i18n="rightNow">Right now</h2>
+      <button id="btn-rescan" class="icon" data-i18n-title="rescanTip" title="Rescan monitors and audio devices" aria-label="Rescan"><i data-icon="refresh"></i></button>
     </div>
     <div id="current"></div>
-    <button id="btn-winsettings" class="btn wide" title="Change resolution, refresh rate or arrangement in Windows, then use “Update from current” on a profile"><i data-icon="external"></i>Windows display settings</button>
+    <button id="btn-winsettings" class="btn wide" data-i18n-title="winSettingsTip" title="Change resolution, refresh rate or arrangement in Windows"><i data-icon="external"></i><span data-i18n="winSettings">Windows display settings</span></button>
   </aside>
 </main>
 
 <dialog id="editor">
   <form method="dialog" id="ed-form" onsubmit="return false">
-    <h2 id="ed-title">Profile</h2>
-    <label class="field">Name <input id="ed-name" placeholder="e.g. Desk, TV" autocomplete="off"></label>
+    <h2 id="ed-title" data-i18n="profile">Profile</h2>
+    <label class="field"><span data-i18n="name">Name</span> <input id="ed-name" data-i18n-ph="namePh" placeholder="e.g. Desk, TV" autocomplete="off"></label>
 
     <fieldset>
-      <legend>Displays</legend>
-      <label class="check"><input type="radio" name="dmode" value="select"> Turn on only the monitors I choose</label>
-      <label class="check"><input type="radio" name="dmode" value="none"> Don't change displays</label>
-      <label class="check" id="keep-row"><input type="radio" name="dmode" value="keep"> Restore the exact saved layout</label>
+      <legend data-i18n="displays">Displays</legend>
+      <label class="check"><input type="radio" name="dmode" value="select"> <span data-i18n="modeSelect">Turn on only the monitors I choose</span></label>
+      <label class="check"><input type="radio" name="dmode" value="none"> <span data-i18n="modeNone">Don't change displays</span></label>
+      <label class="check" id="keep-row"><input type="radio" name="dmode" value="keep"> <span data-i18n="modeKeep">Restore the exact saved layout</span></label>
       <div id="ed-monitors"></div>
+      <div id="ed-arr" class="row" hidden>
+        <span id="ed-arr-state" class="hint grow"></span>
+        <button id="ed-arr-use" type="button" class="btn" data-i18n="arrUse" data-i18n-title="arrUseTip">Use current arrangement</button>
+      </div>
     </fieldset>
 
     <fieldset>
-      <legend>Audio <small>optional</small></legend>
+      <legend><span data-i18n="audio">Audio</span> <small data-i18n="optional">optional</small></legend>
       <div class="row">
-        <label class="check grow"><input type="checkbox" id="ed-audio-on"> Switch default audio devices</label>
-        <button id="ed-rescan" type="button" class="icon" title="Rescan monitors and audio devices (e.g. after switching the TV on)" aria-label="Rescan"><i data-icon="refresh"></i></button>
+        <label class="check grow"><input type="checkbox" id="ed-audio-on"> <span data-i18n="audioOn">Switch default audio devices</span></label>
+        <button id="ed-rescan" type="button" class="icon" data-i18n-title="rescanTipTv" title="Rescan monitors and audio devices" aria-label="Rescan"><i data-icon="refresh"></i></button>
       </div>
       <div id="ed-audio"></div>
-      <div class="hint">A device Windows doesn't list yet (a TV that just turned on) is fine: it is selected as soon as it appears.</div>
+      <div class="hint" data-i18n="audioHint">A device Windows doesn't list yet (a TV that just turned on) is fine: it is selected as soon as it appears.</div>
     </fieldset>
 
     <fieldset>
-      <legend>Keyboard shortcut <small>optional</small></legend>
+      <legend><span data-i18n="shortcut">Keyboard shortcut</span> <small data-i18n="optional">optional</small></legend>
       <div class="row">
-        <input id="ed-hotkey" class="grow" placeholder="Click here, then press e.g. Ctrl+Alt+1" readonly>
-        <button id="ed-hotkey-clear" type="button" class="btn">Clear</button>
+        <input id="ed-hotkey" class="grow" data-i18n-ph="shortcutPh" placeholder="Click here, then press e.g. Ctrl+Alt+1" readonly>
+        <button id="ed-hotkey-clear" type="button" class="btn" data-i18n="clear">Clear</button>
       </div>
     </fieldset>
 
     <div class="row end">
-      <button id="ed-cancel" type="button" class="btn">Cancel</button>
-      <button id="ed-save" type="button" class="btn primary">Save profile</button>
+      <button id="ed-cancel" type="button" class="btn" data-i18n="cancel">Cancel</button>
+      <button id="ed-save" type="button" class="btn primary" data-i18n="saveProfile">Save profile</button>
     </div>
   </form>
 </dialog>
@@ -79,11 +83,12 @@
     <input id="modal-input" autocomplete="off" hidden>
     <label class="check" id="modal-check-row" hidden><input type="checkbox" id="modal-check"> <span id="modal-check-label"></span></label>
     <div class="row end">
-      <button type="button" id="modal-cancel" class="btn">Cancel</button>
+      <button type="button" id="modal-cancel" class="btn" data-i18n="cancel">Cancel</button>
       <button type="submit" id="modal-ok" class="btn primary">OK</button>
     </div>
   </form>
 </dialog>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
