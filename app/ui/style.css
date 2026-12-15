@@ -24,3 +24,16 @@ form input:not([type=checkbox]) { flex:1; min-width:180px; }
 .audio .lbl { width:80px; color:var(--mut); }
 #toast { color:var(--mut); } #toast.err { color:var(--err); } #toast.ok { color:var(--acc); }
 .empty { color:var(--mut); padding:10px 2px; }
+header .right { margin-left:auto; }
+.row.head { margin-bottom:10px; } .row.end { justify-content:flex-end; margin-top:14px; }
+.meta { color:var(--mut); font-size:13px; margin-top:4px; }
+.meta b { color:var(--fg); font-weight:600; }
+.field { display:flex; gap:10px; align-items:center; margin-bottom:12px; } .field input { flex:1; }
+fieldset { border:1px solid var(--bd); border-radius:8px; margin:0 0 12px; padding:10px 12px; display:grid; gap:6px; }
+legend { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.05em; padding:0 6px; }
+.mon-pick { display:flex; gap:10px; align-items:center; padding:6px 8px; margin-left:22px; border:1px solid var(--bd); border-radius:6px; }
+.mon-pick .grow { flex:1; } .mon-pick small { color:var(--mut); }
+.badge { font-size:11px; padding:1px 6px; border-radius:10px; background:var(--bd); color:var(--mut); }
+.warn { color:var(--err); }
+#ed-hotkey { cursor:pointer; }
+[hidden] { display:none !important; }

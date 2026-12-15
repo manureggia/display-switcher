@@ -3,139 +3,275 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 let status = null;
+let profiles = [];
+let ed = null; // editor state
 
 function toast(msg, cls = "") {
   const t = $("toast");
   t.textContent = msg;
   t.className = cls;
   clearTimeout(toast.h);
-  if (msg) toast.h = setTimeout(() => (t.textContent = ""), 6000);
+  if (msg) toast.h = setTimeout(() => (t.textContent = ""), 8000);
 }
 
-async function run(fn, okMsg) {
-  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+async function guarded(fn) {
   try {
-    const r = await fn();
-    if (okMsg) toast(okMsg, "ok");
-    return r;
+    return await fn();
   } catch (e) {
     toast(String(e), "err");
-  } finally {
-    await refresh();
   }
 }
 
-function monitorsHtml(list) {
-  return list
-    .map((m) => `<div class="mon"><b>${esc(m.name)}</b>${m.primary ? " (primary)" : ""} — ${m.width}×${m.height} @ ${m.refresh_hz}Hz</div>`)
-    .join("");
+function monLine(m) {
+  return `<span class="mon"><b>${esc(m.name)}</b>${m.primary ? " (primary)" : ""}${m.width ? ` ${m.width}×${m.height} @${m.refresh_hz}Hz` : ""}</span>`;
 }
 
-function currentHtml() {
-  const def = (l) => (l.find((d) => d.is_default) || {}).name || "—";
-  return (
-    monitorsHtml(status.monitors) +
-    `<div class="dev">Playback: <b>${esc(def(status.playback))}</b> · Recording: <b>${esc(def(status.recording))}</b></div>`
-  );
+function defName(list) {
+  return (list.find((d) => d.is_default) || {}).name || "—";
 }
 
-function selectHtml(devices, selectedId, cls) {
-  const known = devices.some((d) => d.id === selectedId);
-  const opts = devices.map((d) => `<option value="${esc(d.id)}" ${d.id === selectedId ? "selected" : ""}>${esc(d.name)}</option>`);
-  if (selectedId && !known) opts.unshift(`<option value="${esc(selectedId)}" selected>(not connected) ${esc(selectedId.slice(-12))}</option>`);
-  return `<select class="${cls}"><option value="">Don't change</option>${opts.join("")}</select>`;
+function renderCurrent() {
+  $("current").innerHTML =
+    status.monitors.map((m) => `<div class="mon">${monLine(m)}</div>`).join("") +
+    `<div class="meta">Playback: <b>${esc(defName(status.playback))}</b> · Recording: <b>${esc(defName(status.recording))}</b></div>`;
 }
 
-function profileHtml(p, i) {
-  const a = p.audio;
-  const pb = a && a.playback ? a.playback.id : "";
-  const rc = a && a.recording ? a.recording.id : "";
+function profileCard(p, i) {
+  const audio = p.audio
+    ? `${p.audio.playback ? esc(p.audio.playback.name) : "playback unchanged"}${p.audio.recording ? " / " + esc(p.audio.recording.name) : ""}`
+    : "not managed";
+  const kind = p.selection ? "chosen monitors" : p.display ? "saved layout" : "no display change";
+  const names = (p.selection ? p.selection.monitors : p.display ? p.display.monitors : []).map((m) => esc(m.name)).join(", ");
   return `<div class="profile" data-i="${i}">
     <div class="row">
       <strong class="grow">${esc(p.name)}</strong>
+      ${p.hotkey ? `<span class="badge">${esc(p.hotkey)}</span>` : ""}
       <button class="primary act-apply">Apply</button>
-      <button class="act-rename">Rename</button>
+      <button class="act-edit">Edit</button>
       <button class="danger act-delete">Delete</button>
     </div>
-    <div>${monitorsHtml(p.display.monitors)}</div>
-    <div class="audio">
-      <label class="check"><input type="checkbox" class="audio-on" ${a ? "checked" : ""}> Switch audio devices with this profile (optional)</label>
-      ${a ? `<label><span class="lbl">Playback</span>${selectHtml(status.playback, pb, "sel-pb")}</label>
-             <label><span class="lbl">Recording</span>${selectHtml(status.recording, rc, "sel-rc")}</label>` : ""}
-    </div>
+    <div class="meta">Displays (${kind}): <b>${names || "—"}</b></div>
+    <div class="meta">Audio: <b>${audio}</b></div>
   </div>`;
 }
 
-let profiles = [];
-
-function pick(devices, id) {
-  if (!id) return null;
-  const d = devices.find((x) => x.id === id);
-  return { id, name: d ? d.name : id };
-}
-
-function audioFromCard(card) {
-  return {
-    playback: pick(status.playback, card.querySelector(".sel-pb").value),
-    recording: pick(status.recording, card.querySelector(".sel-rc").value),
-  };
+function renderList() {
+  $("profiles").innerHTML = profiles.length
+    ? profiles.map(profileCard).join("")
+    : '<div class="empty">No profiles yet. Click “+ New profile” to choose monitors and audio, or “Save current setup…”.</div>';
 }
 
 async function refresh() {
-  status = await invoke("status").catch((e) => (toast(String(e), "err"), null));
-  profiles = await invoke("list_profiles").catch(() => []);
-  if (!status) return;
-  $("current").innerHTML = currentHtml();
-  $("profiles").innerHTML = profiles.length ? profiles.map(profileHtml).join("") : '<div class="empty">No profiles yet. Arrange your displays in Windows, then save them above.</div>';
-  document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  const st = await guarded(() => invoke("status"));
+  if (!st) return;
+  status = st;
+  profiles = (await guarded(() => invoke("list_profiles"))) || [];
+  renderCurrent();
+  renderList();
 }
 
-$("save-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $("new-name").value.trim();
-  if (!name) return;
-  run(async () => {
-    await invoke("save_profile", { name, withAudio: $("new-audio").checked });
-    $("new-name").value = "";
-  }, `Saved “${name}”`);
+/* ---------- editor ---------- */
+
+function openEditor(p) {
+  const sel = {};
+  if (p && p.selection) p.selection.monitors.forEach((m) => (sel[m.id] = { name: m.name, primary: m.primary }));
+  else if (!p) status.monitors.length; // new profile starts empty
+  ed = {
+    orig: p ? p.name : null,
+    display: p ? p.display : null,
+    mode: !p ? "select" : p.selection ? "select" : p.display ? "keep" : "none",
+    sel,
+    audioOn: !!(p && p.audio),
+    playback: p && p.audio && p.audio.playback ? p.audio.playback.id : "",
+    recording: p && p.audio && p.audio.recording ? p.audio.recording.id : "",
+    hotkey: p && p.hotkey ? p.hotkey : "",
+  };
+  $("ed-title").textContent = p ? `Edit “${p.name}”` : "New profile";
+  $("ed-name").value = p ? p.name : "";
+  $("keep-row").hidden = !ed.display;
+  $("list-view").hidden = true;
+  $("editor").hidden = false;
+  renderEditor();
+}
+
+function renderEditor() {
+  document.querySelectorAll('input[name="dmode"]').forEach((r) => (r.checked = r.value === ed.mode));
+  $("ed-audio-on").checked = ed.audioOn;
+  $("ed-hotkey").value = ed.hotkey;
+
+  // monitors: connected ones + selected ones that are not connected right now
+  const list = status.available.map((m) => ({ id: m.id, name: m.name, active: m.active, connected: true }));
+  Object.entries(ed.sel).forEach(([id, m]) => {
+    if (!list.some((x) => x.id === id)) list.push({ id, name: m.name, active: false, connected: false });
+  });
+  $("ed-monitors").innerHTML =
+    ed.mode !== "select"
+      ? ""
+      : list
+          .map((m) => {
+            const on = !!ed.sel[m.id];
+            return `<div class="mon-pick" data-id="${esc(m.id)}" data-name="${esc(m.name)}">
+              <label class="check grow"><input type="checkbox" class="mon-on" ${on ? "checked" : ""}> <b>${esc(m.name)}</b>
+                ${m.connected ? (m.active ? '<span class="badge">on now</span>' : '<span class="badge">connected</span>') : '<span class="badge warn">not connected</span>'}</label>
+              <label class="check"><input type="radio" name="primary" class="mon-primary" ${on && ed.sel[m.id].primary ? "checked" : ""} ${on ? "" : "disabled"}> Primary</label>
+            </div>`;
+          })
+          .join("") || '<div class="empty">No monitors found.</div>';
+
+  const opts = (devs, selected) => {
+    const known = devs.some((d) => d.id === selected);
+    return (
+      `<option value="">Don't change</option>` +
+      (selected && !known ? `<option value="${esc(selected)}" selected>(not connected) ${esc(selected.slice(-12))}</option>` : "") +
+      devs.map((d) => `<option value="${esc(d.id)}" ${d.id === selected ? "selected" : ""}>${esc(d.name)}${d.is_default ? " (current default)" : ""}</option>`).join("")
+    );
+  };
+  $("ed-audio").innerHTML = ed.audioOn
+    ? `<label class="field">Playback <select id="ed-pb">${opts(status.playback, ed.playback)}</select></label>
+       <label class="field">Recording <select id="ed-rc">${opts(status.recording, ed.recording)}</select></label>`
+    : "";
+}
+
+function pick(devs, id) {
+  if (!id) return null;
+  const d = devs.find((x) => x.id === id);
+  return { id, name: d ? d.name : id };
+}
+
+function closeEditor() {
+  ed = null;
+  $("editor").hidden = true;
+  $("list-view").hidden = false;
+}
+
+document.querySelectorAll('input[name="dmode"]').forEach((r) =>
+  r.addEventListener("change", () => {
+    ed.mode = r.value;
+    renderEditor();
+  })
+);
+
+$("ed-audio-on").addEventListener("change", (e) => {
+  ed.audioOn = e.target.checked;
+  if (ed.audioOn && !ed.playback && !ed.recording) {
+    ed.playback = (status.playback.find((d) => d.is_default) || {}).id || "";
+    ed.recording = (status.recording.find((d) => d.is_default) || {}).id || "";
+  }
+  renderEditor();
 });
 
-$("profiles").addEventListener("click", (e) => {
+$("ed-audio").addEventListener("change", (e) => {
+  if (e.target.id === "ed-pb") ed.playback = e.target.value;
+  if (e.target.id === "ed-rc") ed.recording = e.target.value;
+});
+
+$("ed-monitors").addEventListener("change", (e) => {
+  const row = e.target.closest(".mon-pick");
+  if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.classList.contains("mon-on")) {
+    if (e.target.checked) ed.sel[id] = { name: row.dataset.name, primary: false };
+    else delete ed.sel[id];
+  } else if (e.target.classList.contains("mon-primary")) {
+    Object.values(ed.sel).forEach((m) => (m.primary = false));
+    ed.sel[id].primary = true;
+  }
+  const ids = Object.keys(ed.sel);
+  if (ids.length && !ids.some((k) => ed.sel[k].primary)) ed.sel[ids[0]].primary = true;
+  renderEditor();
+});
+
+/* shortcut capture: needs at least one modifier */
+const KEYNAMES = { Space: "Space", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "Enter", Tab: "Tab", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", Delete: "Delete" };
+function keyName(e) {
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
+  if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) return e.code;
+  if (/^Numpad[0-9]$/.test(e.code)) return "Num" + e.code.slice(6);
+  return KEYNAMES[e.code] || null;
+}
+$("ed-hotkey").addEventListener("keydown", (e) => {
+  e.preventDefault();
+  if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+  if (e.key === "Escape" || e.key === "Backspace") {
+    ed.hotkey = "";
+    $("ed-hotkey").value = "";
+    return;
+  }
+  const k = keyName(e);
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+  if (!k) return toast("That key can't be used in a shortcut", "err");
+  if (!mods.length) return toast("Hold Ctrl, Alt, Shift or Win together with the key", "err");
+  ed.hotkey = [...mods, k].join("+");
+  $("ed-hotkey").value = ed.hotkey;
+  toast("");
+});
+$("ed-hotkey-clear").addEventListener("click", () => {
+  ed.hotkey = "";
+  $("ed-hotkey").value = "";
+});
+
+$("ed-cancel").addEventListener("click", closeEditor);
+
+$("ed-save").addEventListener("click", async () => {
+  const name = $("ed-name").value.trim();
+  if (!name) return toast("Give the profile a name", "err");
+  let selection = null;
+  let display = null;
+  if (ed.mode === "select") {
+    const monitors = Object.entries(ed.sel).map(([id, m]) => ({ id, name: m.name, primary: m.primary }));
+    if (!monitors.length) return toast("Choose at least one monitor", "err");
+    selection = { monitors };
+  } else if (ed.mode === "keep") display = ed.display;
+  const audio = ed.audioOn ? { playback: pick(status.playback, ed.playback), recording: pick(status.recording, ed.recording) } : null;
+  const profile = { name, display, selection, audio, hotkey: ed.hotkey || null };
+  const warns = await guarded(() => invoke("save_edited", { oldName: ed.orig, profile }));
+  if (!warns) return;
+  closeEditor();
+  await refresh();
+  if (warns.length) toast(warns.join(" · "), "err");
+  else toast(`Saved “${name}”`, "ok");
+});
+
+/* ---------- list actions ---------- */
+
+$("btn-new").addEventListener("click", () => openEditor(null));
+
+$("btn-capture").addEventListener("click", async () => {
+  const name = prompt("Name for the current setup", "");
+  if (!name || !name.trim()) return;
+  const withAudio = confirm("Also store the current default audio devices?\nOK = yes, Cancel = leave audio alone");
+  if ((await guarded(() => invoke("save_profile", { name, withAudio }))) !== undefined) {
+    await refresh();
+    toast(`Saved “${name.trim()}”`, "ok");
+  }
+});
+
+$("profiles").addEventListener("click", async (e) => {
   const card = e.target.closest(".profile");
   if (!card || e.target.tagName !== "BUTTON") return;
   const p = profiles[+card.dataset.i];
-  if (e.target.classList.contains("act-apply")) {
+  if (e.target.classList.contains("act-edit")) openEditor(p);
+  else if (e.target.classList.contains("act-delete")) {
+    if (confirm(`Delete profile “${p.name}”?`)) {
+      await guarded(() => invoke("delete_profile", { name: p.name }));
+      await refresh();
+    }
+  } else if (e.target.classList.contains("act-apply")) {
     toast(`Applying “${p.name}”…`);
-    run(async () => {
-      const warns = await invoke("apply_profile", { name: p.name });
-      if (warns.length) toast(`Applied, but: ${warns.join("; ")}`, "err");
-      else toast(`Applied “${p.name}”`, "ok");
-    });
-  } else if (e.target.classList.contains("act-delete")) {
-    if (confirm(`Delete profile “${p.name}”?`)) run(() => invoke("delete_profile", { name: p.name }), "Deleted");
-  } else if (e.target.classList.contains("act-rename")) {
-    const n = prompt("New name", p.name);
-    if (n && n.trim()) run(() => invoke("rename_profile", { old: p.name, new: n }), "Renamed");
+    e.target.disabled = true;
+    const warns = await guarded(() => invoke("apply_profile", { name: p.name }));
+    e.target.disabled = false;
+    if (warns) toast(warns.length ? `Applied, but: ${warns.join("; ")}` : `Applied “${p.name}”`, warns.length ? "err" : "ok");
+    await refresh();
   }
 });
 
-$("profiles").addEventListener("change", (e) => {
-  const card = e.target.closest(".profile");
-  if (!card) return;
-  const p = profiles[+card.dataset.i];
-  if (e.target.classList.contains("audio-on")) {
-    // Enabling starts from the current defaults; disabling removes audio from the profile.
-    const audio = e.target.checked
-      ? { playback: pick(status.playback, (status.playback.find((d) => d.is_default) || {}).id),
-          recording: pick(status.recording, (status.recording.find((d) => d.is_default) || {}).id) }
-      : null;
-    run(() => invoke("set_profile_audio", { name: p.name, audio }));
-  } else if (e.target.tagName === "SELECT") {
-    run(() => invoke("set_profile_audio", { name: p.name, audio: audioFromCard(card) }), "Audio updated");
-  }
+/* applied from the tray or a shortcut */
+window.__TAURI__.event.listen("applied", async (ev) => {
+  toast(ev.payload, ev.payload.startsWith("Could not") ? "err" : "ok");
+  if (!ed) await refresh();
 });
-
-refresh();
 
 invoke("get_autostart").then((v) => ($("autostart").checked = v)).catch(() => {});
 $("autostart").addEventListener("change", (e) => {
@@ -144,3 +280,5 @@ $("autostart").addEventListener("change", (e) => {
     e.target.checked = !e.target.checked;
   });
 });
+
+refresh();

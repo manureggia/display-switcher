@@ -14,6 +14,7 @@ serde_json.workspace = true
 ds-core = { path = "../../crates/core" }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(windows)'.dependencies]
 ds-platform-windows = { path = "../../crates/platform-windows" }

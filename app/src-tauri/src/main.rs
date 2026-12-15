@@ -1,15 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use ds_core::{
-    default_store_path, AudioBackend, AudioDevice, AudioKind, AudioSettings, DisplayBackend,
-    MonitorSummary, Profile, ProfileStore, Service,
+    default_store_path, AudioBackend, AudioDevice, AudioKind, AudioSettings, AvailableMonitor,
+    DisplayBackend, MonitorSummary, Profile, ProfileStore, Service,
 };
 use ds_platform_windows::{WindowsAudio, WindowsDisplay};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const TRAY_ID: &str = "main";
 
@@ -28,6 +29,7 @@ fn s<E: ToString>(e: E) -> String {
 #[derive(Serialize)]
 struct Status {
     monitors: Vec<MonitorSummary>,
+    available: Vec<AvailableMonitor>,
     playback: Vec<AudioDevice>,
     recording: Vec<AudioDevice>,
 }
@@ -37,6 +39,7 @@ fn status() -> Result<Status, String> {
     let svc = service();
     Ok(Status {
         monitors: svc.display.monitors().map_err(s)?,
+        available: svc.display.available_monitors().map_err(s)?,
         playback: svc.audio.devices(AudioKind::Playback).map_err(s)?,
         recording: svc.audio.devices(AudioKind::Recording).map_err(s)?,
     })
@@ -55,6 +58,28 @@ fn save_profile(app: AppHandle, name: String, with_audio: bool) -> Result<(), St
     Ok(())
 }
 
+/// Create or update a profile from the editor. `old_name` is the name it had
+/// before (for renames). Returns hotkey registration problems, if any.
+#[tauri::command]
+fn save_edited(
+    app: AppHandle,
+    old_name: Option<String>,
+    mut profile: Profile,
+) -> Result<Vec<String>, String> {
+    profile.name = profile.name.trim().to_string();
+    profile.hotkey = profile.hotkey.filter(|h| !h.trim().is_empty());
+    let st = store();
+    if let Some(old) = old_name.filter(|o| !o.eq_ignore_ascii_case(&profile.name)) {
+        if st.get(&profile.name).is_ok() {
+            return Err(format!("a profile named '{}' already exists", profile.name));
+        }
+        st.remove(&old).map_err(s)?;
+    }
+    st.upsert(profile).map_err(s)?;
+    refresh_tray(&app);
+    Ok(register_hotkeys(&app))
+}
+
 /// Replace (or clear, with `None`) the audio part of a profile.
 #[tauri::command]
 fn set_profile_audio(name: String, audio: Option<AudioSettings>) -> Result<(), String> {
@@ -68,6 +93,7 @@ fn set_profile_audio(name: String, audio: Option<AudioSettings>) -> Result<(), S
 fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
     store().remove(&name).map_err(s)?;
     refresh_tray(&app);
+    register_hotkeys(&app);
     Ok(())
 }
 
@@ -75,6 +101,7 @@ fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
 fn rename_profile(app: AppHandle, old: String, new: String) -> Result<(), String> {
     store().rename(&old, new.trim()).map_err(s)?;
     refresh_tray(&app);
+    register_hotkeys(&app);
     Ok(())
 }
 
@@ -143,13 +170,55 @@ fn show_window(app: &AppHandle) {
     }
 }
 
-fn apply_from_tray(name: String) {
-    // Run off the UI thread: applying can wait seconds for the audio endpoint.
+/// Apply from the tray or a hotkey. Runs off the UI thread (applying can wait
+/// seconds for the audio endpoint) and reports the outcome in the tray tooltip
+/// and as an `applied` event for the window.
+fn apply_in_background(app: &AppHandle, name: String) {
+    let app = app.clone();
     std::thread::spawn(move || {
-        if let Ok(p) = store().get(&name) {
-            let _ = service().apply(&p);
+        let outcome = match store()
+            .get(&name)
+            .map_err(s)
+            .and_then(|p| service().apply(&p).map_err(s))
+        {
+            Ok(r) if r.audio_errors.is_empty() => format!("Applied \"{name}\""),
+            Ok(r) => format!("Applied \"{name}\", but: {}", r.audio_errors.join("; ")),
+            Err(e) => format!("Could not apply \"{name}\": {e}"),
+        };
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            let _ = tray.set_tooltip(Some(format!("Display Switcher — {outcome}")));
         }
+        let _ = app.emit("applied", outcome);
     });
+}
+
+/// (Re)register every profile's global shortcut. Returns one message per
+/// shortcut that could not be registered (invalid, or taken by another app).
+fn register_hotkeys(app: &AppHandle) -> Vec<String> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut errors = Vec::new();
+    for p in store().load().unwrap_or_default() {
+        let Some(hk) = p.hotkey.clone().filter(|h| !h.trim().is_empty()) else {
+            continue;
+        };
+        let name = p.name.clone();
+        let res = gs.on_shortcut(hk.as_str(), move |app, _sc, event| {
+            // The handler fires on press and on release: act on press only.
+            if event.state() == ShortcutState::Pressed {
+                apply_in_background(app, name.clone());
+            }
+        });
+        if let Err(e) = res {
+            errors.push(format!("{}: shortcut \"{hk}\" unavailable ({e})", p.name));
+        }
+    }
+    errors
+}
+
+#[tauri::command]
+fn refresh_hotkeys(app: AppHandle) -> Vec<String> {
+    register_hotkeys(&app)
 }
 
 fn main() {
@@ -161,10 +230,13 @@ fn main() {
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             status,
             list_profiles,
             save_profile,
+            save_edited,
+            refresh_hotkeys,
             set_profile_audio,
             delete_profile,
             rename_profile,
@@ -185,7 +257,7 @@ fn main() {
                     "quit" => app.exit(0),
                     id => {
                         if let Some(name) = id.strip_prefix("p:") {
-                            apply_from_tray(name.to_string());
+                            apply_in_background(app, name.to_string());
                         }
                     }
                 })
@@ -199,6 +271,9 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            for e in register_hotkeys(&handle) {
+                eprintln!("{e}");
+            }
             // First run without profiles: open the manager right away.
             if store().load().map(|p| p.is_empty()).unwrap_or(true) {
                 show_window(&handle);

@@ -6,21 +6,52 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>Display Switcher</h1><span id="toast"></span></header>
+<header>
+  <h1>Display Switcher</h1>
+  <span id="toast"></span>
+  <label class="check right"><input type="checkbox" id="autostart"> Start with Windows</label>
+</header>
 <main>
-  <section class="card">
-    <h2>Current setup</h2>
-    <div id="current"></div>
-    <form id="save-form">
-      <input id="new-name" placeholder="Profile name (e.g. Desk, TV)" required>
-      <label class="check"><input type="checkbox" id="autostart"> Start with Windows</label>
-      <label class="check"><input type="checkbox" id="new-audio"> Also save current audio devices</label>
-      <button type="submit">Save current setup as profile</button>
-    </form>
-  </section>
-  <section>
-    <h2>Profiles</h2>
+  <section id="list-view">
+    <div class="row head">
+      <h2 class="grow">Profiles</h2>
+      <button id="btn-capture" title="Save the monitors and layout you have right now as a profile">Save current setup…</button>
+      <button id="btn-new" class="primary">+ New profile</button>
+    </div>
     <div id="profiles"></div>
+    <div class="card"><h2>Right now</h2><div id="current"></div></div>
+  </section>
+
+  <section id="editor" class="card" hidden>
+    <h2 id="ed-title">Profile</h2>
+    <label class="field">Name <input id="ed-name" placeholder="e.g. Desk, TV"></label>
+
+    <fieldset>
+      <legend>Displays</legend>
+      <label class="check"><input type="radio" name="dmode" value="none"> Don't change displays</label>
+      <label class="check"><input type="radio" name="dmode" value="select"> Turn on only the monitors I choose</label>
+      <label class="check" id="keep-row"><input type="radio" name="dmode" value="keep"> Restore the exact saved layout</label>
+      <div id="ed-monitors"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Audio (optional)</legend>
+      <label class="check"><input type="checkbox" id="ed-audio-on"> Switch default audio devices with this profile</label>
+      <div id="ed-audio"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Keyboard shortcut (optional)</legend>
+      <div class="row">
+        <input id="ed-hotkey" class="grow" placeholder="Click here, then press e.g. Ctrl+Alt+1" readonly>
+        <button id="ed-hotkey-clear" type="button">Clear</button>
+      </div>
+    </fieldset>
+
+    <div class="row end">
+      <button id="ed-cancel" type="button">Cancel</button>
+      <button id="ed-save" type="button" class="primary">Save profile</button>
+    </div>
   </section>
 </main>
 <script src="app.js"></script>
