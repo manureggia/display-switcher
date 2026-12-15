@@ -14,6 +14,8 @@ use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+mod toast;
+
 const TRAY_ID: &str = "main";
 
 fn service() -> Service<WindowsDisplay, WindowsAudio> {
@@ -234,8 +236,10 @@ fn show_window(app: &AppHandle) {
 fn apply_in_background(app: &AppHandle, name: String) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let outcome =
-            apply_named(&app, &name).unwrap_or_else(|e| format!("Could not apply \"{name}\": {e}"));
+        let outcome = apply_named(&app, &name).unwrap_or_else(|e| {
+            notify(&format!("Could not apply \"{name}\""), &e, "");
+            format!("Could not apply \"{name}\": {e}")
+        });
         report(&app, outcome);
     });
 }
@@ -254,6 +258,31 @@ static APPLY_GEN: AtomicU64 = AtomicU64::new(0);
 const AUDIO_WAIT: Duration = Duration::from_secs(30 * 60);
 const AUDIO_POLL: Duration = Duration::from_secs(1);
 
+/// Toast, if the user has not turned notifications off.
+fn notify(title: &str, line1: &str, line2: &str) {
+    if load_settings().notifications {
+        toast::show(title, line1, line2);
+    }
+}
+
+/// "U34G2G4R3 3440×1440 @144Hz · PHL 273V7 1920×1080 @75Hz" for what is on now.
+fn describe_monitors() -> String {
+    service()
+        .display
+        .monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            if m.width > 0 {
+                format!("{} {}×{} @{}Hz", m.name, m.width, m.height, m.refresh_hz)
+            } else {
+                m.name.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
     let gen = APPLY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let profile = store().get(name).map_err(s)?;
@@ -262,6 +291,37 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
     if !r.audio_errors.is_empty() {
         msg += &format!(", but: {}", r.audio_errors.join("; "));
     }
+    let monitors = if profile.selection.is_some() || profile.display.is_some() {
+        describe_monitors()
+    } else {
+        String::new()
+    };
+    let audio_line = match (
+        &profile.audio,
+        r.pending.is_empty(),
+        r.audio_errors.is_empty(),
+    ) {
+        (None, ..) => String::new(),
+        (Some(_), _, false) => format!("Audio problem: {}", r.audio_errors.join("; ")),
+        (Some(_), false, true) => format!(
+            "Waiting for audio: {}",
+            r.pending
+                .iter()
+                .map(|p| p.device.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        (Some(a), true, true) => a
+            .playback
+            .as_ref()
+            .map(|d| format!("Audio: {}", d.name))
+            .unwrap_or_default(),
+    };
+    notify(
+        &format!("Profile \"{name}\" applied"),
+        &monitors,
+        &audio_line,
+    );
     if !r.pending.is_empty() {
         let names: Vec<_> = r.pending.iter().map(|p| p.device.name.clone()).collect();
         msg += &format!(
@@ -281,11 +341,21 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
                         &app,
                         format!("Audio switched to \"{}\" ({name})", p.device.name),
                     );
+                    notify(
+                        "Audio switched",
+                        &p.device.name,
+                        &format!("Profile \"{name}\""),
+                    );
                 },
             );
             // Not reported when superseded by a newer apply.
             if !left.is_empty() && APPLY_GEN.load(Ordering::SeqCst) == gen {
                 let names: Vec<_> = left.iter().map(|p| p.device.name.clone()).collect();
+                notify(
+                    "Audio device not found",
+                    &names.join(", "),
+                    &format!("Gave up waiting (profile \"{name}\")"),
+                );
                 report(
                     &app,
                     format!(
@@ -380,6 +450,14 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            toast::register();
+            if std::env::args().any(|a| a == "--test-toast") {
+                toast::show(
+                    "Display Switcher",
+                    "Notification test: U34G2G4R3 3440×1440 @144Hz",
+                    "Audio: example",
+                );
+            }
             for e in register_hotkeys(&handle) {
                 eprintln!("{e}");
             }
