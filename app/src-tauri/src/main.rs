@@ -14,6 +14,7 @@ use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
 
 mod toast;
 
@@ -234,6 +235,10 @@ struct Settings {
     /// Show Windows notifications for applied profiles and audio events.
     #[serde(default = "yes")]
     notifications: bool,
+    /// Check for a new version at startup and install it without asking.
+    /// Off by default: installing code from the internet is opt-in.
+    #[serde(default)]
+    auto_update: bool,
 }
 
 fn yes() -> bool {
@@ -245,6 +250,7 @@ impl Default for Settings {
         Self {
             show_on_launch: true,
             notifications: true,
+            auto_update: false,
         }
     }
 }
@@ -283,6 +289,107 @@ fn get_autostart(app: AppHandle) -> Result<bool, String> {
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let al = app.autolaunch();
     if enabled { al.enable() } else { al.disable() }.map_err(s)
+}
+
+/// What the window needs to know after looking for a new version.
+#[derive(Serialize)]
+struct UpdateInfo {
+    current: String,
+    /// `Some(version)` when a newer release exists.
+    available: Option<String>,
+    notes: Option<String>,
+}
+
+/// Updates need the signing public key and the release URL set in
+/// `tauri.conf.json` (plugins.updater); until then the feature stays off
+/// instead of failing at startup.
+fn updater_configured(app: &AppHandle) -> bool {
+    let cfg = app.config().plugins.0.get("updater");
+    let pubkey = cfg
+        .and_then(|c| c.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let urls = cfg
+        .and_then(|c| c.get("endpoints"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|u| u.as_str()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    !pubkey.trim().is_empty() && !urls.is_empty() && !urls.iter().any(|u| u.contains("OWNER/REPO"))
+}
+
+fn not_configured() -> String {
+    t(
+        "Updates are not set up in this build",
+        "Gli aggiornamenti non sono configurati in questa versione",
+    )
+    .to_string()
+}
+
+async fn find_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    if !updater_configured(app) {
+        return Err(not_configured());
+    }
+    app.updater().map_err(s)?.check().await.map_err(s)
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    let update = find_update(&app).await?;
+    Ok(UpdateInfo {
+        current: app.package_info().version.to_string(),
+        available: update.as_ref().map(|u| u.version.clone()),
+        notes: update.and_then(|u| u.body),
+    })
+}
+
+/// Download, verify (signature) and install the newest release, then restart.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let Some(update) = find_update(&app).await? else {
+        return Ok(());
+    };
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(s)?;
+    // On Windows the installer closes the app itself; elsewhere restart.
+    app.restart()
+}
+
+/// Startup check when the user turned automatic updates on. Failures (offline,
+/// rate limit...) are silent: nobody asked for this check right now.
+async fn auto_update(app: AppHandle) {
+    tokio_sleep(Duration::from_secs(20)).await;
+    if !load_settings().auto_update {
+        return;
+    }
+    let Ok(Some(update)) = find_update(&app).await else {
+        return;
+    };
+    notify(
+        t(
+            "Updating Display Switcher",
+            "Aggiornamento di Display Switcher",
+        ),
+        &tr(
+            format!("Installing version {}…", update.version),
+            format!("Installo la versione {}…", update.version),
+        ),
+        "",
+    );
+    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+        app.restart();
+    }
+}
+
+async fn tokio_sleep(d: Duration) {
+    // tauri's async runtime is tokio; avoid a direct dependency on it.
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -565,6 +672,7 @@ fn main() {
             Some(vec![AUTOSTART_ARG]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             status,
             get_lang,
@@ -581,7 +689,10 @@ fn main() {
             get_autostart,
             set_autostart,
             get_settings,
-            set_settings
+            set_settings,
+            check_update,
+            app_version,
+            install_update
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -618,6 +729,7 @@ fn main() {
                     "Audio: example",
                 );
             }
+            tauri::async_runtime::spawn(auto_update(handle.clone()));
             for e in register_hotkeys(&handle) {
                 eprintln!("{e}");
             }

@@ -16,6 +16,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-winrt-notification = "0.8.1"
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 ds-platform-windows = { path = "../../crates/platform-windows" }

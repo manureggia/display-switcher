@@ -11,6 +11,19 @@ const STRINGS = {
   openOnLaunch: ["Open this window when I start the app", "Apri questa finestra quando avvio l'app"],
   notifications: ["Show notifications", "Mostra le notifiche"],
 
+  autoUpdate: ["Check and install updates automatically", "Controlla e installa gli aggiornamenti automaticamente"],
+  checkUpdates: ["Check for updates", "Cerca aggiornamenti"],
+  version: ["Version {0}", "Versione {0}"],
+  checking: ["Checking for updates…", "Cerco aggiornamenti…"],
+  upToDate: ["You have the latest version ({0})", "Hai già l'ultima versione ({0})"],
+  updateFound: ["Version {0} is available", "È disponibile la versione {0}"],
+  updateAsk: [
+    "Version {0} is available (you have {1}).{2}\n\nInstall it now? The app will restart.",
+    "È disponibile la versione {0} (hai la {1}).{2}\n\nVuoi installarla adesso? L'app si riavvierà.",
+  ],
+  install: ["Install", "Installa"],
+  installing: ["Installing version {0}…", "Installo la versione {0}…"],
+
   /* right-hand panel */
   rightNow: ["Right now", "In questo momento"],
   rescan: ["Rescan", "Riscansiona"],

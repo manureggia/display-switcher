@@ -14,6 +14,21 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "shortDescription": "Switch display layouts and default audio devices with one click",
+    "publisher": "manu",
+    "license": "MIT",
+    "licenseFile": "../../LICENSE",
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    },
     "icon": ["icons/icon.ico", "icons/icon.png"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

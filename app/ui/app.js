@@ -460,17 +460,39 @@ $("autostart").addEventListener("change", (e) => {
 invoke("get_settings").then((s) => {
   $("show-on-launch").checked = s.show_on_launch;
   $("notifications").checked = s.notifications;
+  $("auto-update").checked = s.auto_update;
 });
 function saveSettings() {
-  const settings = { show_on_launch: $("show-on-launch").checked, notifications: $("notifications").checked };
+  const settings = { show_on_launch: $("show-on-launch").checked, notifications: $("notifications").checked, auto_update: $("auto-update").checked };
   guarded(() => invoke("set_settings", { settings }));
 }
 $("show-on-launch").addEventListener("change", saveSettings);
 $("notifications").addEventListener("change", saveSettings);
+$("auto-update").addEventListener("change", saveSettings);
+
+/* ---------- updates ---------- */
+$("btn-update").addEventListener("click", async () => {
+  const btn = $("btn-update");
+  btn.disabled = true;
+  toast(t("checking"));
+  const info = await guarded(() => invoke("check_update"));
+  btn.disabled = false;
+  if (!info) return;
+  $("app-version").textContent = t("version", info.current);
+  if (!info.available) return toast(t("upToDate", info.current), "ok");
+  closePopovers();
+  toast(t("updateFound", info.available), "ok");
+  const notes = info.notes ? `\n\n${info.notes.trim().slice(0, 600)}` : "";
+  if (await ask({ title: "Display Switcher", message: t("updateAsk", info.available, info.current, notes), ok: t("install") })) {
+    toast(t("installing", info.available));
+    await guarded(() => invoke("install_update"));
+  }
+});
 
 (async () => {
   LANG = (await invoke("get_lang").catch(() => "en")) || "en";
   translatePage();
+  invoke("app_version").then((v) => ($("app-version").textContent = t("version", v)));
   paintIcons();
   refresh();
 })();
