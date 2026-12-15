@@ -43,8 +43,12 @@ pushed. It produces a signed NSIS installer and `latest.json`, the file the in-a
 ## Local test build
 
 ```
-set TAURI_SIGNING_PRIVATE_KEY_PATH=%USERPROFILE%\.tauri\display-switcher.key
+set TAURI_SIGNING_PRIVATE_KEY=%USERPROFILE%\.tauri\display-switcher.key
 set TAURI_SIGNING_PRIVATE_KEY_PASSWORD=...
+cd app
 cargo tauri build
 ```
-The installer is written to `target\release\bundle\nsis\`.
+`TAURI_SIGNING_PRIVATE_KEY` accepts the path to the key file or its content. The build fails
+while `plugins.updater.pubkey` is still empty. The installer and its `.sig` signature are
+written to `target\release\bundle\nsis\` (close the running app first if it was started from
+`target\release`).
