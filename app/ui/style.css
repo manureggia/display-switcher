@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#1b1f24; --mut:#667; --acc:#2563eb; --bd:#d9dde3; --err:#b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --bg:#16181c; --card:#1f2228; --fg:#e8eaed; --mut:#9aa; --bd:#343942; --acc:#5b8def; --err:#f87171; } }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--bd); }
+h1 { font-size:18px; margin:0; } h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); }
+main { padding:16px 20px; display:grid; gap:18px; }
+.card, .profile { background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:14px; }
+.profile { margin-bottom:10px; }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.row .grow { flex:1; }
+.mon, .dev { color:var(--mut); font-size:13px; }
+.mon b, .dev b { color:var(--fg); font-weight:600; }
+button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--bd); background:var(--card); color:var(--fg); cursor:pointer; }
+button.primary, form button { background:var(--acc); border-color:var(--acc); color:#fff; }
+button.danger { color:var(--err); }
+button:disabled { opacity:.5; cursor:wait; }
+input[type=text], input:not([type]), select { font:inherit; padding:6px 8px; border-radius:6px; border:1px solid var(--bd); background:var(--bg); color:var(--fg); }
+form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+form input:not([type=checkbox]) { flex:1; min-width:180px; }
+.check { display:flex; gap:6px; align-items:center; color:var(--mut); }
+.audio { margin-top:10px; padding-top:10px; border-top:1px dashed var(--bd); display:grid; gap:6px; }
+.audio label { display:flex; gap:8px; align-items:center; } .audio select { flex:1; min-width:0; }
+.audio .lbl { width:80px; color:var(--mut); }
+#toast { color:var(--mut); } #toast.err { color:var(--err); } #toast.ok { color:var(--acc); }
+.empty { color:var(--mut); padding:10px 2px; }

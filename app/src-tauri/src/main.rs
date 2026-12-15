@@ -1,0 +1,196 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use ds_core::{
+    default_store_path, AudioBackend, AudioDevice, AudioKind, AudioSettings, DisplayBackend,
+    MonitorSummary, Profile, ProfileStore, Service,
+};
+use ds_platform_windows::{WindowsAudio, WindowsDisplay};
+use serde::Serialize;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
+
+const TRAY_ID: &str = "main";
+
+fn service() -> Service<WindowsDisplay, WindowsAudio> {
+    Service::new(WindowsDisplay, WindowsAudio)
+}
+
+fn store() -> ProfileStore {
+    ProfileStore::new(default_store_path())
+}
+
+fn s<E: ToString>(e: E) -> String {
+    e.to_string()
+}
+
+#[derive(Serialize)]
+struct Status {
+    monitors: Vec<MonitorSummary>,
+    playback: Vec<AudioDevice>,
+    recording: Vec<AudioDevice>,
+}
+
+#[tauri::command]
+fn status() -> Result<Status, String> {
+    let svc = service();
+    Ok(Status {
+        monitors: svc.display.monitors().map_err(s)?,
+        playback: svc.audio.devices(AudioKind::Playback).map_err(s)?,
+        recording: svc.audio.devices(AudioKind::Recording).map_err(s)?,
+    })
+}
+
+#[tauri::command]
+fn list_profiles() -> Result<Vec<Profile>, String> {
+    store().load().map_err(s)
+}
+
+#[tauri::command]
+fn save_profile(app: AppHandle, name: String, with_audio: bool) -> Result<(), String> {
+    let p = service().capture(name.trim(), with_audio).map_err(s)?;
+    store().upsert(p).map_err(s)?;
+    refresh_tray(&app);
+    Ok(())
+}
+
+/// Replace (or clear, with `None`) the audio part of a profile.
+#[tauri::command]
+fn set_profile_audio(name: String, audio: Option<AudioSettings>) -> Result<(), String> {
+    let st = store();
+    let mut p = st.get(&name).map_err(s)?;
+    p.audio = audio;
+    st.upsert(p).map_err(s)
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, name: String) -> Result<(), String> {
+    store().remove(&name).map_err(s)?;
+    refresh_tray(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn rename_profile(app: AppHandle, old: String, new: String) -> Result<(), String> {
+    store().rename(&old, new.trim()).map_err(s)?;
+    refresh_tray(&app);
+    Ok(())
+}
+
+/// Returns audio warnings (empty on full success).
+#[tauri::command]
+fn apply_profile(name: String) -> Result<Vec<String>, String> {
+    let p = store().get(&name).map_err(s)?;
+    Ok(service().apply(&p).map_err(s)?.audio_errors)
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    let profiles = store().load().unwrap_or_default();
+    if profiles.is_empty() {
+        menu.append(&MenuItem::with_id(
+            app,
+            "none",
+            "No profiles yet",
+            false,
+            None::<&str>,
+        )?)?;
+    }
+    for p in &profiles {
+        menu.append(&MenuItem::with_id(
+            app,
+            format!("p:{}", p.name),
+            &p.name,
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "open",
+        "Manage profiles…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
+    Ok(menu)
+}
+
+fn refresh_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), build_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn apply_from_tray(name: String) {
+    // Run off the UI thread: applying can wait seconds for the audio endpoint.
+    std::thread::spawn(move || {
+        if let Ok(p) = store().get(&name) {
+            let _ = service().apply(&p);
+        }
+    });
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            status,
+            list_profiles,
+            save_profile,
+            set_profile_audio,
+            delete_profile,
+            rename_profile,
+            apply_profile
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let menu = build_menu(&handle)?;
+            TrayIconBuilder::with_id(TRAY_ID)
+                .icon(app.default_window_icon().expect("window icon").clone())
+                .tooltip("Display Switcher")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show_window(app),
+                    "quit" => app.exit(0),
+                    id => {
+                        if let Some(name) = id.strip_prefix("p:") {
+                            apply_from_tray(name.to_string());
+                        }
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } = event
+                    {
+                        show_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            // First run without profiles: open the manager right away.
+            if store().load().map(|p| p.is_empty()).unwrap_or(true) {
+                show_window(&handle);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps the app alive in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Display Switcher");
+}

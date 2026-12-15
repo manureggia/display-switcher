@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Display Switcher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Display Switcher</h1><span id="toast"></span></header>
+<main>
+  <section class="card">
+    <h2>Current setup</h2>
+    <div id="current"></div>
+    <form id="save-form">
+      <input id="new-name" placeholder="Profile name (e.g. Desk, TV)" required>
+      <label class="check"><input type="checkbox" id="new-audio"> Also save current audio devices</label>
+      <button type="submit">Save current setup as profile</button>
+    </form>
+  </section>
+  <section>
+    <h2>Profiles</h2>
+    <div id="profiles"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
