@@ -6,69 +6,84 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Display Switcher</h1>
-  <span id="toast"></span>
+<header class="top">
+  <div class="brand"><span class="logo"></span>Display Switcher</div>
+  <div id="toast" role="status"></div>
+  <button id="btn-capture" class="btn" title="Save what is on right now as a new profile"><i data-icon="camera"></i>Save current</button>
+  <button id="btn-new" class="btn primary"><i data-icon="plus"></i>New profile</button>
+  <div class="pop-wrap">
+    <button id="btn-gear" class="icon" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+    <div id="settings-pop" class="popover right" hidden>
+      <label class="switch"><input type="checkbox" id="autostart"><span>Start with Windows <small>in the tray</small></span></label>
+      <label class="switch"><input type="checkbox" id="show-on-launch"><span>Open this window when I start the app</span></label>
+      <label class="switch"><input type="checkbox" id="notifications"><span>Show notifications</span></label>
+    </div>
+  </div>
 </header>
-<div class="settings">
-  <label class="check"><input type="checkbox" id="autostart"> Start with Windows (in the tray)</label>
-  <label class="check"><input type="checkbox" id="show-on-launch"> Open this window when I start the app</label>
-  <label class="check"><input type="checkbox" id="notifications"> Notifications</label>
-</div>
-<main>
-  <section id="list-view">
-    <div class="row head">
-      <h2 class="grow">Profiles</h2>
-      <button id="btn-capture" title="Save the monitors and layout you have right now as a profile">Save current setup…</button>
-      <button id="btn-new" class="primary">+ New profile</button>
-    </div>
-    <div id="profiles"></div>
-    <div class="card">
-      <div class="row"><h2 class="grow">Right now</h2><button id="btn-rescan" type="button">Rescan devices</button></div>
-      <div id="current"></div>
-      <div class="row" style="margin-top:10px">
-        <button id="btn-winsettings" type="button">Open Windows display settings</button>
-        <span class="meta">Change resolution, refresh rate or arrangement there, then use “Update from current” on a profile (or “Save current setup…”).</span>
-      </div>
-    </div>
-  </section>
 
-  <section id="editor" class="card" hidden>
+<main class="layout">
+  <section>
+    <div id="profiles"></div>
+  </section>
+  <aside class="now card">
+    <div class="row"><h2 class="grow">Right now</h2>
+      <button id="btn-rescan" class="icon" title="Rescan monitors and audio devices" aria-label="Rescan"><i data-icon="refresh"></i></button>
+    </div>
+    <div id="current"></div>
+    <button id="btn-winsettings" class="btn wide" title="Change resolution, refresh rate or arrangement in Windows, then use “Update from current” on a profile"><i data-icon="external"></i>Windows display settings</button>
+  </aside>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" id="ed-form" onsubmit="return false">
     <h2 id="ed-title">Profile</h2>
-    <label class="field">Name <input id="ed-name" placeholder="e.g. Desk, TV"></label>
+    <label class="field">Name <input id="ed-name" placeholder="e.g. Desk, TV" autocomplete="off"></label>
 
     <fieldset>
       <legend>Displays</legend>
-      <label class="check"><input type="radio" name="dmode" value="none"> Don't change displays</label>
       <label class="check"><input type="radio" name="dmode" value="select"> Turn on only the monitors I choose</label>
+      <label class="check"><input type="radio" name="dmode" value="none"> Don't change displays</label>
       <label class="check" id="keep-row"><input type="radio" name="dmode" value="keep"> Restore the exact saved layout</label>
       <div id="ed-monitors"></div>
     </fieldset>
 
     <fieldset>
-      <legend>Audio (optional)</legend>
+      <legend>Audio <small>optional</small></legend>
       <div class="row">
-        <label class="check grow"><input type="checkbox" id="ed-audio-on"> Switch default audio devices with this profile</label>
-        <button id="ed-rescan" type="button" title="Look for monitors and audio devices again (e.g. after switching the TV on)">Rescan devices</button>
+        <label class="check grow"><input type="checkbox" id="ed-audio-on"> Switch default audio devices</label>
+        <button id="ed-rescan" type="button" class="icon" title="Rescan monitors and audio devices (e.g. after switching the TV on)" aria-label="Rescan"><i data-icon="refresh"></i></button>
       </div>
-      <div class="meta">If a device you want isn't listed (a TV that just turned on), you can still save the profile: the switch happens as soon as Windows sees it.</div>
       <div id="ed-audio"></div>
+      <div class="hint">A device Windows doesn't list yet (a TV that just turned on) is fine: it is selected as soon as it appears.</div>
     </fieldset>
 
     <fieldset>
-      <legend>Keyboard shortcut (optional)</legend>
+      <legend>Keyboard shortcut <small>optional</small></legend>
       <div class="row">
         <input id="ed-hotkey" class="grow" placeholder="Click here, then press e.g. Ctrl+Alt+1" readonly>
-        <button id="ed-hotkey-clear" type="button">Clear</button>
+        <button id="ed-hotkey-clear" type="button" class="btn">Clear</button>
       </div>
     </fieldset>
 
     <div class="row end">
-      <button id="ed-cancel" type="button">Cancel</button>
-      <button id="ed-save" type="button" class="primary">Save profile</button>
+      <button id="ed-cancel" type="button" class="btn">Cancel</button>
+      <button id="ed-save" type="button" class="btn primary">Save profile</button>
     </div>
-  </section>
-</main>
+  </form>
+</dialog>
+
+<dialog id="modal">
+  <form method="dialog" id="modal-form">
+    <h2 id="modal-title"></h2>
+    <p id="modal-msg"></p>
+    <input id="modal-input" autocomplete="off" hidden>
+    <label class="check" id="modal-check-row" hidden><input type="checkbox" id="modal-check"> <span id="modal-check-label"></span></label>
+    <div class="row end">
+      <button type="button" id="modal-cancel" class="btn">Cancel</button>
+      <button type="submit" id="modal-ok" class="btn primary">OK</button>
+    </div>
+  </form>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>
