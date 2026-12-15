@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod display;
+pub mod modes;
 pub mod selection;
 
 pub use audio::WindowsAudio;

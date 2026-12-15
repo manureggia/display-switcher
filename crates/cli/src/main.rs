@@ -45,6 +45,8 @@ enum Cmd {
     Delete { name: String },
     /// List every connected monitor (active or not)
     Monitors,
+    /// Show the resolutions and refresh rates of the active monitors
+    Modes,
     /// Create a profile from chosen monitors, without capturing the current
     /// layout. The first --monitor is the primary one.
     Create {
@@ -145,6 +147,15 @@ fn run(cli: Cli) -> Result<()> {
                 std::process::exit(2);
             }
         }
+        Cmd::Modes => {
+            for m in svc.display.monitor_modes()? {
+                let cur = m.current.map(|c| (c.width, c.height, c.refresh_hz));
+                println!("{} (now {:?})", m.name, cur);
+                for d in &m.modes {
+                    println!("  {}x{} @{}Hz", d.width, d.height, d.refresh_hz);
+                }
+            }
+        }
         Cmd::Monitors => {
             for m in svc.display.available_monitors()? {
                 println!(
@@ -159,7 +170,11 @@ fn run(cli: Cli) -> Result<()> {
             let avail = svc.display.available_monitors()?;
             let mut selected = Vec::new();
             for (i, q) in monitors.iter().enumerate() {
-                let q = q.to_lowercase();
+                // "name" or "name=WIDTHxHEIGHT@HZ"
+                let (q, mode) = match q.split_once('=') {
+                    Some((n, m)) => (n.to_lowercase(), Some(parse_mode(m)?)),
+                    None => (q.to_lowercase(), None),
+                };
                 let m = avail
                     .iter()
                     .find(|m| m.name.to_lowercase().contains(&q))
@@ -170,6 +185,7 @@ fn run(cli: Cli) -> Result<()> {
                     id: m.id.clone(),
                     name: m.name.clone(),
                     primary: i == 0,
+                    mode,
                 });
             }
             let mut p = svc.capture(&name, false)?;
@@ -202,4 +218,15 @@ fn main() {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
+}
+
+fn parse_mode(s: &str) -> Result<ds_core::DisplayMode> {
+    let bad = || ds_core::Error::Display(format!("invalid mode '{s}', expected WIDTHxHEIGHT@HZ"));
+    let (size, hz) = s.split_once('@').ok_or_else(bad)?;
+    let (w, h) = size.split_once('x').ok_or_else(bad)?;
+    Ok(ds_core::DisplayMode {
+        width: w.trim().parse().map_err(|_| bad())?,
+        height: h.trim().parse().map_err(|_| bad())?,
+        refresh_hz: hz.trim().parse().map_err(|_| bad())?,
+    })
 }

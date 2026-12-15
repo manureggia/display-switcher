@@ -18,7 +18,7 @@ const PATH_ACTIVE: u32 = 0x1;
 const MODE_IDX_INVALID: u32 = 0xFFFF_FFFF;
 
 /// Stable id: adapter device path + monitor device path.
-fn target_id(path: &DISPLAYCONFIG_PATH_INFO) -> Option<(String, String)> {
+pub(crate) fn target_id(path: &DISPLAYCONFIG_PATH_INFO) -> Option<(String, String)> {
     let mut p = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
     p.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
     p.header.size = size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
@@ -126,7 +126,14 @@ pub fn apply_selection(sel: &DisplaySelection) -> Result<()> {
         .iter()
         .find(|m| m.primary)
         .unwrap_or(&sel.monitors[0]);
-    set_primary(&primary.id)
+    set_primary(&primary.id)?;
+    // Chosen resolutions/refresh rates, then re-check the layout: a bigger
+    // mode can push neighbours into each other.
+    if sel.monitors.iter().any(|m| m.mode.is_some()) {
+        crate::modes::apply_modes(sel)?;
+        set_primary(&primary.id)?;
+    }
+    Ok(())
 }
 
 /// Shift every source so that the monitor `primary_id` ends up at (0,0).
@@ -142,13 +149,7 @@ fn set_primary(primary_id: &str) -> Result<()> {
     let Some(m) = modes.get(idx) else {
         return Ok(());
     };
-    if m.infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE {
-        return Ok(());
-    }
     let pos = unsafe { m.Anonymous.sourceMode.position };
-    if pos.x == 0 && pos.y == 0 {
-        return Ok(());
-    }
     for m in modes.iter_mut() {
         if m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE {
             unsafe {
@@ -156,6 +157,10 @@ fn set_primary(primary_id: &str) -> Result<()> {
                 m.Anonymous.sourceMode.position.y -= pos.y;
             }
         }
+    }
+    let overlapped = fix_overlaps(&mut modes, idx);
+    if pos.x == 0 && pos.y == 0 && !overlapped {
+        return Ok(()); // already right
     }
     let flags =
         SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_APPLY | SDC_SAVE_TO_DATABASE;
@@ -167,4 +172,46 @@ fn set_primary(primary_id: &str) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Changing a resolution can make neighbouring monitors overlap. If any do,
+/// lay them out side by side: primary at (0,0), the rest to its right in
+/// their previous left-to-right order. Returns whether it changed anything.
+fn fix_overlaps(modes: &mut [DISPLAYCONFIG_MODE_INFO], primary_idx: usize) -> bool {
+    let rect = |m: &DISPLAYCONFIG_MODE_INFO| unsafe {
+        let s = m.Anonymous.sourceMode;
+        (s.position.x, s.position.y, s.width as i32, s.height as i32)
+    };
+    let sources: Vec<usize> = modes
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+        .map(|(i, _)| i)
+        .collect();
+    let overlap = sources.iter().any(|&a| {
+        sources.iter().any(|&b| {
+            let (ax, ay, aw, ah) = rect(&modes[a]);
+            let (bx, by, bw, bh) = rect(&modes[b]);
+            a < b && ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
+        })
+    });
+    if !overlap {
+        return false;
+    }
+    let mut others: Vec<usize> = sources.into_iter().filter(|&i| i != primary_idx).collect();
+    others.sort_by_key(|&i| rect(&modes[i]).0);
+    let mut x = rect(&modes[primary_idx]).2;
+    {
+        modes[primary_idx].Anonymous.sourceMode.position.x = 0;
+        modes[primary_idx].Anonymous.sourceMode.position.y = 0;
+    }
+    for i in others {
+        let w = rect(&modes[i]).2;
+        {
+            modes[i].Anonymous.sourceMode.position.x = x;
+            modes[i].Anonymous.sourceMode.position.y = 0;
+        }
+        x += w;
+    }
+    true
 }

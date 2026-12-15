@@ -210,6 +210,10 @@ impl DisplayBackend for WindowsDisplay {
         crate::selection::available_monitors()
     }
 
+    fn monitor_modes(&self) -> Result<Vec<ds_core::MonitorModes>> {
+        crate::modes::monitor_modes()
+    }
+
     fn apply_selection(&self, sel: &ds_core::DisplaySelection) -> Result<()> {
         crate::selection::apply_selection(sel)
     }

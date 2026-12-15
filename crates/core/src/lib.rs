@@ -9,8 +9,8 @@ pub mod store;
 pub use backend::{AudioBackend, DisplayBackend};
 pub use error::{Error, Result};
 pub use model::{
-    AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, AvailableMonitor, DisplaySelection,
-    DisplaySnapshot, MonitorSummary, Profile, SelectedMonitor,
+    AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, AvailableMonitor, DisplayMode,
+    DisplaySelection, DisplaySnapshot, MonitorModes, MonitorSummary, Profile, SelectedMonitor,
 };
 pub use service::{ApplyReport, PendingAudio, Service};
 pub use store::{default_store_path, ProfileStore};

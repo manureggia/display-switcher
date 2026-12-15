@@ -171,8 +171,8 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
 mod tests {
     use super::*;
     use crate::model::{
-        AudioDevice, AvailableMonitor, DisplaySelection, DisplaySnapshot, MonitorSummary,
-        SelectedMonitor,
+        AudioDevice, AvailableMonitor, DisplaySelection, DisplaySnapshot, MonitorModes,
+        MonitorSummary, SelectedMonitor,
     };
     use std::cell::{Cell, RefCell};
 
@@ -185,6 +185,9 @@ mod tests {
             Ok(vec![])
         }
         fn available_monitors(&self) -> Result<Vec<AvailableMonitor>> {
+            Ok(vec![])
+        }
+        fn monitor_modes(&self) -> Result<Vec<MonitorModes>> {
             Ok(vec![])
         }
         fn apply_selection(&self, sel: &DisplaySelection) -> Result<()> {
@@ -283,6 +286,7 @@ mod tests {
                 id: "m1".into(),
                 name: "TV".into(),
                 primary: true,
+                mode: None,
             }],
         });
         s.apply(&p).unwrap();

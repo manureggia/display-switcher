@@ -60,6 +60,23 @@ pub struct AvailableMonitor {
     pub active: bool,
 }
 
+/// A resolution + refresh rate (whole Hz, as Windows lists them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DisplayMode {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: u32,
+}
+
+/// Modes a monitor supports, as last seen while it was active.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorModes {
+    pub id: String,
+    pub name: String,
+    pub current: Option<DisplayMode>,
+    pub modes: Vec<DisplayMode>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectedMonitor {
     pub id: String,
@@ -67,6 +84,9 @@ pub struct SelectedMonitor {
     /// Exactly one selected monitor should be primary (at 0,0).
     #[serde(default)]
     pub primary: bool,
+    /// `None` = let Windows pick the mode.
+    #[serde(default)]
+    pub mode: Option<DisplayMode>,
 }
 
 /// "Only these monitors are on" — built in the app, no capture needed.
