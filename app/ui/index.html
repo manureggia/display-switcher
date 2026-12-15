@@ -19,7 +19,10 @@
       <button id="btn-new" class="primary">+ New profile</button>
     </div>
     <div id="profiles"></div>
-    <div class="card"><h2>Right now</h2><div id="current"></div></div>
+    <div class="card">
+      <div class="row"><h2 class="grow">Right now</h2><button id="btn-rescan" type="button">Rescan devices</button></div>
+      <div id="current"></div>
+    </div>
   </section>
 
   <section id="editor" class="card" hidden>
@@ -36,7 +39,11 @@
 
     <fieldset>
       <legend>Audio (optional)</legend>
-      <label class="check"><input type="checkbox" id="ed-audio-on"> Switch default audio devices with this profile</label>
+      <div class="row">
+        <label class="check grow"><input type="checkbox" id="ed-audio-on"> Switch default audio devices with this profile</label>
+        <button id="ed-rescan" type="button" title="Look for monitors and audio devices again (e.g. after switching the TV on)">Rescan devices</button>
+      </div>
+      <div class="meta">If a device you want isn't listed (a TV that just turned on), you can still save the profile: the switch happens as soon as Windows sees it.</div>
       <div id="ed-audio"></div>
     </fieldset>
 

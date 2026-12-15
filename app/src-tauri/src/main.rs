@@ -6,6 +6,8 @@ use ds_core::{
 };
 use ds_platform_windows::{WindowsAudio, WindowsDisplay};
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -15,7 +17,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 const TRAY_ID: &str = "main";
 
 fn service() -> Service<WindowsDisplay, WindowsAudio> {
-    Service::new(WindowsDisplay, WindowsAudio)
+    let mut svc = Service::new(WindowsDisplay, WindowsAudio);
+    // Only wait ~2s inline; a late audio device is handled by the watcher.
+    svc.audio_retries = 4;
+    svc
 }
 
 fn store() -> ProfileStore {
@@ -105,11 +110,12 @@ fn rename_profile(app: AppHandle, old: String, new: String) -> Result<(), String
     Ok(())
 }
 
-/// Returns audio warnings (empty on full success).
+/// Applies a profile and returns a message for the user. Audio devices that
+/// Windows does not list yet are not an error: a background watcher switches
+/// to them as soon as they appear.
 #[tauri::command]
-fn apply_profile(name: String) -> Result<Vec<String>, String> {
-    let p = store().get(&name).map_err(s)?;
-    Ok(service().apply(&p).map_err(s)?.audio_errors)
+fn apply_profile(app: AppHandle, name: String) -> Result<String, String> {
+    apply_named(&app, &name)
 }
 
 #[tauri::command]
@@ -176,20 +182,69 @@ fn show_window(app: &AppHandle) {
 fn apply_in_background(app: &AppHandle, name: String) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let outcome = match store()
-            .get(&name)
-            .map_err(s)
-            .and_then(|p| service().apply(&p).map_err(s))
-        {
-            Ok(r) if r.audio_errors.is_empty() => format!("Applied \"{name}\""),
-            Ok(r) => format!("Applied \"{name}\", but: {}", r.audio_errors.join("; ")),
-            Err(e) => format!("Could not apply \"{name}\": {e}"),
-        };
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some(format!("Display Switcher — {outcome}")));
-        }
-        let _ = app.emit("applied", outcome);
+        let outcome =
+            apply_named(&app, &name).unwrap_or_else(|e| format!("Could not apply \"{name}\": {e}"));
+        report(&app, outcome);
     });
+}
+
+/// Tray tooltip + `applied` event for the window.
+fn report(app: &AppHandle, msg: String) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(format!("Display Switcher — {msg}")));
+    }
+    let _ = app.emit("applied", msg);
+}
+
+/// Bumped on every apply so an older audio watcher stops when a newer
+/// profile is applied.
+static APPLY_GEN: AtomicU64 = AtomicU64::new(0);
+const AUDIO_WAIT: Duration = Duration::from_secs(30 * 60);
+const AUDIO_POLL: Duration = Duration::from_secs(1);
+
+fn apply_named(app: &AppHandle, name: &str) -> Result<String, String> {
+    let gen = APPLY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let profile = store().get(name).map_err(s)?;
+    let r = service().apply(&profile).map_err(s)?;
+    let mut msg = format!("Applied \"{name}\"");
+    if !r.audio_errors.is_empty() {
+        msg += &format!(", but: {}", r.audio_errors.join("; "));
+    }
+    if !r.pending.is_empty() {
+        let names: Vec<_> = r.pending.iter().map(|p| p.device.name.clone()).collect();
+        msg += &format!(
+            ". Waiting for audio device {} — it will be selected as soon as Windows lists it",
+            names.join(", ")
+        );
+        let app = app.clone();
+        let name = name.to_string();
+        std::thread::spawn(move || {
+            let left = service().wait_for_audio(
+                r.pending,
+                AUDIO_WAIT,
+                AUDIO_POLL,
+                &|| APPLY_GEN.load(Ordering::SeqCst) != gen,
+                &mut |p| {
+                    report(
+                        &app,
+                        format!("Audio switched to \"{}\" ({name})", p.device.name),
+                    );
+                },
+            );
+            // Not reported when superseded by a newer apply.
+            if !left.is_empty() && APPLY_GEN.load(Ordering::SeqCst) == gen {
+                let names: Vec<_> = left.iter().map(|p| p.device.name.clone()).collect();
+                report(
+                    &app,
+                    format!(
+                        "Gave up waiting for audio device {} ({name})",
+                        names.join(", ")
+                    ),
+                );
+            }
+        });
+    }
+    Ok(msg)
 }
 
 /// (Re)register every profile's global shortcut. Returns one message per

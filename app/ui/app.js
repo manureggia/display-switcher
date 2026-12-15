@@ -237,6 +237,18 @@ $("ed-save").addEventListener("click", async () => {
 
 $("btn-new").addEventListener("click", () => openEditor(null));
 
+/* Re-enumerate monitors and audio devices; keeps whatever is being edited. */
+async function rescan() {
+  const st = await guarded(() => invoke("status"));
+  if (!st) return;
+  status = st;
+  renderCurrent();
+  if (ed) renderEditor();
+  toast(`Found ${st.playback.length} playback and ${st.recording.length} recording devices, ${st.available.length} monitors`, "ok");
+}
+$("btn-rescan").addEventListener("click", rescan);
+$("ed-rescan").addEventListener("click", rescan);
+
 $("btn-capture").addEventListener("click", async () => {
   const name = prompt("Name for the current setup", "");
   if (!name || !name.trim()) return;
@@ -260,16 +272,16 @@ $("profiles").addEventListener("click", async (e) => {
   } else if (e.target.classList.contains("act-apply")) {
     toast(`Applying “${p.name}”…`);
     e.target.disabled = true;
-    const warns = await guarded(() => invoke("apply_profile", { name: p.name }));
+    const msg = await guarded(() => invoke("apply_profile", { name: p.name }));
     e.target.disabled = false;
-    if (warns) toast(warns.length ? `Applied, but: ${warns.join("; ")}` : `Applied “${p.name}”`, warns.length ? "err" : "ok");
+    if (msg) toast(msg, msg.includes("but:") ? "err" : "ok");
     await refresh();
   }
 });
 
 /* applied from the tray or a shortcut */
 window.__TAURI__.event.listen("applied", async (ev) => {
-  toast(ev.payload, ev.payload.startsWith("Could not") ? "err" : "ok");
+  toast(ev.payload, /^Could not|^Gave up|but:/.test(ev.payload) ? "err" : "ok");
   if (!ed) await refresh();
 });
 

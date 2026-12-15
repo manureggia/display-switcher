@@ -12,5 +12,5 @@ pub use model::{
     AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, AvailableMonitor, DisplaySelection,
     DisplaySnapshot, MonitorSummary, Profile, SelectedMonitor,
 };
-pub use service::{ApplyReport, Service};
+pub use service::{ApplyReport, PendingAudio, Service};
 pub use store::{default_store_path, ProfileStore};

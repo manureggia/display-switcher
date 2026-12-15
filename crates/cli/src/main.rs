@@ -34,7 +34,13 @@ enum Cmd {
         audio: bool,
     },
     /// Apply a saved profile
-    Apply { name: String },
+    Apply {
+        name: String,
+        /// Keep waiting up to this many seconds for audio devices that Windows
+        /// does not list yet (e.g. a TV that was just switched on)
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
     /// Delete a profile
     Delete { name: String },
     /// List every connected monitor (active or not)
@@ -115,13 +121,27 @@ fn run(cli: Cli) -> Result<()> {
                 if audio { " with audio" } else { "" }
             );
         }
-        Cmd::Apply { name } => {
+        Cmd::Apply { name, wait } => {
             let report = svc.apply(&store.get(&name)?)?;
             println!("Applied '{name}'.");
             for e in &report.audio_errors {
                 eprintln!("warning: {e}");
             }
-            if !report.audio_errors.is_empty() {
+            let mut missing = report.pending;
+            if !missing.is_empty() && wait > 0 {
+                println!("Waiting up to {wait}s for audio devices...");
+                missing = svc.wait_for_audio(
+                    missing,
+                    std::time::Duration::from_secs(wait),
+                    std::time::Duration::from_secs(1),
+                    &|| false,
+                    &mut |p| println!("Audio switched to '{}'.", p.device.name),
+                );
+            }
+            for p in &missing {
+                eprintln!("warning: audio device '{}' not available", p.device.name);
+            }
+            if !report.audio_errors.is_empty() || !missing.is_empty() {
                 std::process::exit(2);
             }
         }

@@ -9,7 +9,18 @@ use crate::model::{AudioDeviceRef, AudioKind, AudioSettings, Profile};
 /// reported here because the display layout has already been changed.
 #[derive(Debug, Default)]
 pub struct ApplyReport {
+    /// Real failures (the device exists but could not be selected, ...).
     pub audio_errors: Vec<String>,
+    /// Devices that were not (yet) visible to Windows. Not an error: call
+    /// [`Service::wait_for_audio`] to switch as soon as they show up.
+    pub pending: Vec<PendingAudio>,
+}
+
+/// An audio device a profile wants but Windows does not list yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAudio {
+    pub kind: AudioKind,
+    pub device: AudioDeviceRef,
 }
 
 /// Orchestrates display and audio backends.
@@ -86,13 +97,51 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
                 (AudioKind::Recording, &audio.recording),
             ] {
                 if let Some(dev) = dev {
-                    if let Err(e) = self.set_audio_with_retry(kind, dev) {
-                        report.audio_errors.push(e.to_string());
+                    match self.set_audio_with_retry(kind, dev) {
+                        Ok(()) => {}
+                        Err(Error::AudioDeviceMissing(_)) => report.pending.push(PendingAudio {
+                            kind,
+                            device: dev.clone(),
+                        }),
+                        Err(e) => report.audio_errors.push(e.to_string()),
                     }
                 }
             }
         }
         Ok(report)
+    }
+
+    /// Keep polling until every pending device can be made the default, the
+    /// `timeout` elapses, or `cancelled()` returns true (e.g. a newer profile
+    /// was applied). `on_set` is called for each device as it gets switched.
+    /// Returns the devices that were still missing at the end.
+    pub fn wait_for_audio(
+        &self,
+        mut pending: Vec<PendingAudio>,
+        timeout: Duration,
+        poll: Duration,
+        cancelled: &dyn Fn() -> bool,
+        on_set: &mut dyn FnMut(&PendingAudio),
+    ) -> Vec<PendingAudio> {
+        let start = std::time::Instant::now();
+        loop {
+            pending.retain(|p| {
+                let visible = self
+                    .audio
+                    .devices(p.kind)
+                    .map(|l| l.iter().any(|d| d.id == p.device.id))
+                    .unwrap_or(false);
+                let done = visible && self.audio.set_default(p.kind, &p.device.id).is_ok();
+                if done {
+                    on_set(p);
+                }
+                !done
+            });
+            if pending.is_empty() || cancelled() || start.elapsed() >= timeout {
+                return pending;
+            }
+            sleep(poll);
+        }
     }
 
     fn set_audio_with_retry(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<()> {
@@ -293,8 +342,62 @@ mod tests {
         let mut s = svc(u32::MAX, false);
         s.audio_retries = 2;
         let r = s.apply(&tv_profile(Some(tv_audio()))).unwrap();
-        assert_eq!(r.audio_errors.len(), 1);
+        assert!(r.audio_errors.is_empty());
+        assert_eq!(r.pending.len(), 1);
+        assert_eq!(r.pending[0].device.id, "tv");
         assert_eq!(s.display.applied.borrow().len(), 1);
+    }
+
+    #[test]
+    fn pending_device_is_switched_as_soon_as_it_appears() {
+        let mut s = svc(10, false);
+        s.audio_retries = 1;
+        let r = s.apply(&tv_profile(Some(tv_audio()))).unwrap();
+        assert_eq!(r.pending.len(), 1);
+        assert!(s.audio.set.borrow().is_empty());
+        let mut switched = 0;
+        let left = s.wait_for_audio(
+            r.pending,
+            Duration::from_secs(5),
+            Duration::ZERO,
+            &|| false,
+            &mut |_| switched += 1,
+        );
+        assert!(left.is_empty());
+        assert_eq!(switched, 1);
+        assert_eq!(
+            *s.audio.set.borrow(),
+            vec![(AudioKind::Playback, "tv".to_string())]
+        );
+    }
+
+    #[test]
+    fn waiting_stops_on_cancel_or_timeout() {
+        let s = svc(u32::MAX, false);
+        let pending = vec![PendingAudio {
+            kind: AudioKind::Playback,
+            device: AudioDeviceRef {
+                id: "tv".into(),
+                name: "TV".into(),
+            },
+        }];
+        let left = s.wait_for_audio(
+            pending.clone(),
+            Duration::from_secs(60),
+            Duration::ZERO,
+            &|| true,
+            &mut |_| {},
+        );
+        assert_eq!(left.len(), 1);
+        let left = s.wait_for_audio(
+            pending,
+            Duration::ZERO,
+            Duration::ZERO,
+            &|| false,
+            &mut |_| {},
+        );
+        assert_eq!(left.len(), 1);
+        assert!(s.audio.set.borrow().is_empty());
     }
 
     #[test]
