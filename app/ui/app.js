@@ -136,3 +136,11 @@ $("profiles").addEventListener("change", (e) => {
 });
 
 refresh();
+
+invoke("get_autostart").then((v) => ($("autostart").checked = v)).catch(() => {});
+$("autostart").addEventListener("change", (e) => {
+  invoke("set_autostart", { enabled: e.target.checked }).catch((err) => {
+    toast(String(err), "err");
+    e.target.checked = !e.target.checked;
+  });
+});
