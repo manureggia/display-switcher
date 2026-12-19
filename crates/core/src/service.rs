@@ -23,6 +23,18 @@ pub struct PendingAudio {
     pub device: AudioDeviceRef,
 }
 
+/// Strip a leading "N - " port index from an audio endpoint name.
+fn normalize_audio_name(name: &str) -> String {
+    let t = name.trim();
+    let rest = t.trim_start_matches(|c: char| c.is_ascii_digit());
+    let stripped = if rest.len() < t.len() {
+        rest.strip_prefix(" - ")
+    } else {
+        None
+    };
+    stripped.unwrap_or(t).trim().to_lowercase()
+}
+
 /// Orchestrates display and audio backends.
 pub struct Service<D, A> {
     pub display: D,
@@ -126,12 +138,10 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
         let start = std::time::Instant::now();
         loop {
             pending.retain(|p| {
-                let visible = self
-                    .audio
-                    .devices(p.kind)
-                    .map(|l| l.iter().any(|d| d.id == p.device.id))
-                    .unwrap_or(false);
-                let done = visible && self.audio.set_default(p.kind, &p.device.id).is_ok();
+                let done = match self.resolve_audio(p.kind, &p.device) {
+                    Ok(Some(id)) => self.audio.set_default(p.kind, &id).is_ok(),
+                    _ => false,
+                };
                 if done {
                     on_set(p);
                 }
@@ -144,22 +154,35 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
         }
     }
 
+    /// Find the live endpoint id for a saved device. Windows can change an
+    /// endpoint id (driver update/reinstall, device re-created) and HDMI/DP
+    /// names carry a port index prefix ("3 - Monitor (AMD ...)") that changes
+    /// when cables move, so fall back to the name without that prefix.
+    fn resolve_audio(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<Option<String>> {
+        let list = self.audio.devices(kind)?;
+        if list.iter().any(|d| d.id == dev.id) {
+            return Ok(Some(dev.id.clone()));
+        }
+        let want = normalize_audio_name(&dev.name);
+        let mut hits = list.iter().filter(|d| normalize_audio_name(&d.name) == want);
+        match (hits.next(), hits.next()) {
+            (Some(d), None) => Ok(Some(d.id.clone())),
+            _ => Ok(None),
+        }
+    }
+
     fn set_audio_with_retry(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<()> {
         let mut last = Error::AudioDeviceMissing(dev.name.clone());
         for attempt in 0..=self.audio_retries {
             if attempt > 0 {
                 sleep(self.audio_retry_delay);
             }
-            let present = self
-                .audio
-                .devices(kind)
-                .map(|list| list.iter().any(|d| d.id == dev.id));
-            match present {
-                Ok(true) => match self.audio.set_default(kind, &dev.id) {
+            match self.resolve_audio(kind, dev) {
+                Ok(Some(id)) => match self.audio.set_default(kind, &id) {
                     Ok(()) => return Ok(()),
                     Err(e) => last = e,
                 },
-                Ok(false) => last = Error::AudioDeviceMissing(dev.name.clone()),
+                Ok(None) => last = Error::AudioDeviceMissing(dev.name.clone()),
                 Err(e) => last = e,
             }
         }
@@ -335,6 +358,28 @@ mod tests {
             }),
             recording: None,
         }
+    }
+
+    #[test]
+    fn audio_name_ignores_port_index_prefix() {
+        assert_eq!(
+            normalize_audio_name("4 - Fire TV (AMD High Definition Audio Device)"),
+            normalize_audio_name("2 - fire tv (AMD High Definition Audio Device)")
+        );
+        assert_eq!(normalize_audio_name("2nd Speakers"), "2nd speakers");
+    }
+
+    #[test]
+    fn audio_resolves_by_name_when_id_changed() {
+        let s = svc(0, false);
+        let dev = AudioDeviceRef {
+            id: "old-id".into(),
+            name: "3 - TV".into(),
+        };
+        assert_eq!(
+            s.resolve_audio(AudioKind::Playback, &dev).unwrap(),
+            Some("tv".to_string())
+        );
     }
 
     #[test]
