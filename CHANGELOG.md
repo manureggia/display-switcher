@@ -4,7 +4,17 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.1] - 2026-12-19
+
+### Added
+- Uninstaller (Settings > Apps) that also removes the start-with-Windows entry and,
+  on request, the saved profiles and settings. Updates never delete them.
+
+### Fixed
+- A saved audio device is still found when Windows changes its endpoint id or
+  the port number in the name of HDMI/DisplayPort devices ("4 - Fire TV").
+
+## [0.1.0]
 
 First public version.
 
@@ -17,9 +27,3 @@ First public version.
 - Italian and English interface (follows the Windows display language).
 - In-app updates (manual check, or automatic check and install).
 - `ds` command line.
-- Uninstaller (Settings > Apps) that also removes the start-with-Windows entry and,
-  on request, the saved profiles and settings. Updates never delete them.
-
-### Fixed
-- A saved audio device is still found when Windows changes its endpoint id or
-  the port number in the name of HDMI/DisplayPort devices ("4 - Fire TV").

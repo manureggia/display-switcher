@@ -853,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "display-switcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ds-core",
  "ds-platform-windows",
@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "ds-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "ds-core",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "ds-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "ds-platform-windows"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "com-policy-config",
  "ds-core",
