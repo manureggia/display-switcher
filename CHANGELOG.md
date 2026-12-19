@@ -12,7 +12,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 - A saved audio device is still found when Windows changes its endpoint id or
-  the port number in the name of HDMI/DisplayPort devices ("4 - Fire TV").
+  the port number in the name of HDMI/DisplayPort devices ("4 - Fire TV"). The profile then
+  stores the new id and name, so later changes keep being recognised.
 
 ## [0.1.0]
 

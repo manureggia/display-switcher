@@ -142,6 +142,8 @@ fn run(cli: Cli) -> Result<()> {
                     &mut |p| println!("Audio switched to '{}'.", p.device.name),
                 );
             }
+            // Keep the saved ids/names current (best effort).
+            let _ = svc.refresh_audio_refs(&store, &name);
             for p in &missing {
                 eprintln!("warning: audio device '{}' not available", p.device.name);
             }

@@ -515,6 +515,8 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<Outcome, String> {
     let gen = APPLY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let profile = store().get(name).map_err(s)?;
     let r = service().apply(&profile).map_err(s)?;
+    // Keep the saved audio ids/names current (best effort).
+    let _ = service().refresh_audio_refs(&store(), name);
     let mut msg = tr(format!("Applied \"{name}\""), format!("Applicato “{name}”"));
     let mut warning = false;
     if !r.audio_errors.is_empty() {
@@ -599,6 +601,7 @@ fn apply_named(app: &AppHandle, name: &str) -> Result<Outcome, String> {
                     );
                 },
             );
+            let _ = service().refresh_audio_refs(&store(), &name);
             // Not reported when superseded by a newer apply.
             if !left.is_empty() && APPLY_GEN.load(Ordering::SeqCst) == gen {
                 let names: Vec<_> = left.iter().map(|p| p.device.name.clone()).collect();

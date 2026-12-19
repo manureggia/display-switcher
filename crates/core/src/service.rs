@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use crate::backend::{AudioBackend, DisplayBackend};
 use crate::error::{Error, Result};
-use crate::model::{AudioDeviceRef, AudioKind, AudioSettings, Profile};
+use crate::model::{AudioDevice, AudioDeviceRef, AudioKind, AudioSettings, Profile};
+use crate::store::ProfileStore;
 
 /// Outcome of applying a profile. Display failure aborts; audio problems are
 /// reported here because the display layout has already been changed.
@@ -139,7 +140,7 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
         loop {
             pending.retain(|p| {
                 let done = match self.resolve_audio(p.kind, &p.device) {
-                    Ok(Some(id)) => self.audio.set_default(p.kind, &id).is_ok(),
+                    Ok(Some(d)) => self.audio.set_default(p.kind, &d.id).is_ok(),
                     _ => false,
                 };
                 if done {
@@ -154,21 +155,52 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
         }
     }
 
-    /// Find the live endpoint id for a saved device. Windows can change an
+    /// Find the live endpoint for a saved device. Windows can change an
     /// endpoint id (driver update/reinstall, device re-created) and HDMI/DP
     /// names carry a port index prefix ("3 - Monitor (AMD ...)") that changes
     /// when cables move, so fall back to the name without that prefix.
-    fn resolve_audio(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<Option<String>> {
-        let list = self.audio.devices(kind)?;
-        if list.iter().any(|d| d.id == dev.id) {
-            return Ok(Some(dev.id.clone()));
+    fn resolve_audio(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<Option<AudioDevice>> {
+        let mut list = self.audio.devices(kind)?;
+        if let Some(i) = list.iter().position(|d| d.id == dev.id) {
+            return Ok(Some(list.swap_remove(i)));
         }
         let want = normalize_audio_name(&dev.name);
-        let mut hits = list.iter().filter(|d| normalize_audio_name(&d.name) == want);
-        match (hits.next(), hits.next()) {
-            (Some(d), None) => Ok(Some(d.id.clone())),
-            _ => Ok(None),
+        let mut hits: Vec<_> = list
+            .into_iter()
+            .filter(|d| normalize_audio_name(&d.name) == want)
+            .collect();
+        Ok(if hits.len() == 1 { hits.pop() } else { None })
+    }
+
+    /// Re-read the profile from `store` and, if a saved audio device was found
+    /// under a different id or name, save the current ones. This way a later
+    /// change of the other property is still recognised. Returns whether the
+    /// profile was updated. Devices that are not listed are left untouched.
+    pub fn refresh_audio_refs(&self, store: &ProfileStore, name: &str) -> Result<bool> {
+        let mut profile = store.get(name)?;
+        let Some(audio) = profile.audio.as_mut() else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        for (kind, slot) in [
+            (AudioKind::Playback, &mut audio.playback),
+            (AudioKind::Recording, &mut audio.recording),
+        ] {
+            let Some(saved) = slot else { continue };
+            if let Some(live) = self.resolve_audio(kind, saved)? {
+                if live.id != saved.id || live.name != saved.name {
+                    *saved = AudioDeviceRef {
+                        id: live.id,
+                        name: live.name,
+                    };
+                    changed = true;
+                }
+            }
         }
+        if changed {
+            store.upsert(profile)?;
+        }
+        Ok(changed)
     }
 
     fn set_audio_with_retry(&self, kind: AudioKind, dev: &AudioDeviceRef) -> Result<()> {
@@ -178,7 +210,7 @@ impl<D: DisplayBackend, A: AudioBackend> Service<D, A> {
                 sleep(self.audio_retry_delay);
             }
             match self.resolve_audio(kind, dev) {
-                Ok(Some(id)) => match self.audio.set_default(kind, &id) {
+                Ok(Some(d)) => match self.audio.set_default(kind, &d.id) {
                     Ok(()) => return Ok(()),
                     Err(e) => last = e,
                 },
@@ -377,9 +409,33 @@ mod tests {
             name: "3 - TV".into(),
         };
         assert_eq!(
-            s.resolve_audio(AudioKind::Playback, &dev).unwrap(),
+            s.resolve_audio(AudioKind::Playback, &dev)
+                .unwrap()
+                .map(|d| d.id),
             Some("tv".to_string())
         );
+    }
+
+    #[test]
+    fn stale_audio_refs_are_saved_back_to_the_store() {
+        let dir = std::env::temp_dir().join(format!("ds-refresh-{}", std::process::id()));
+        let store = ProfileStore::new(dir.join("profiles.json"));
+        let mut p = tv_profile(Some(AudioSettings {
+            playback: Some(AudioDeviceRef {
+                id: "old-id".into(),
+                name: "3 - TV".into(),
+            }),
+            recording: None,
+        }));
+        p.name = "tv".into();
+        store.upsert(p).unwrap();
+        let s = svc(0, false);
+        assert!(s.refresh_audio_refs(&store, "tv").unwrap());
+        let saved = store.get("tv").unwrap().audio.unwrap().playback.unwrap();
+        assert_eq!((saved.id.as_str(), saved.name.as_str()), ("tv", "TV"));
+        // Already current: nothing more to write.
+        assert!(!s.refresh_audio_refs(&store, "tv").unwrap());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
