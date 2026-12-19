@@ -17,3 +17,9 @@ First public version.
 - Italian and English interface (follows the Windows display language).
 - In-app updates (manual check, or automatic check and install).
 - `ds` command line.
+- Uninstaller (Settings > Apps) that also removes the start-with-Windows entry and,
+  on request, the saved profiles and settings. Updates never delete them.
+
+### Fixed
+- A saved audio device is still found when Windows changes its endpoint id or
+  the port number in the name of HDMI/DisplayPort devices ("4 - Fire TV").
